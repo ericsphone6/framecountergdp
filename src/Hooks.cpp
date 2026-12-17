@@ -1,4 +1,5 @@
 #include "Analyzer.hpp"
+#include "MacroScan.hpp"
 #include "Menu.hpp"
 #include "Playback.hpp"
 
@@ -178,6 +179,7 @@ class $modify(FPCPlayLayer, PlayLayer) {
         fpc::loadResults(fpc::levelKey(this), G.shown);
         fpc::loadTrajectories(fpc::levelKey(this), G.shown);
         G.markersDirty = true;
+        fpc::autoDetectMacro(this); // no run for this level yet: look for a bot macro of it
         fpc::overlayAttach(this);
     }
 
@@ -440,4 +442,10 @@ $on_mod(Loaded) {
     };
     listenForSettingChanges<std::string>("hud-bands", bands);
     listenForSettingChanges<std::string>("cbf-bands", bands);
+
+    // "Band Editor" row in the mod settings
+    ButtonSettingPressedEventV3(Mod::get(), "band-editor").listen([](std::string_view button) {
+        fpc::openBandEditor(button == "cbf");
+        return true;
+    }).leak();
 }

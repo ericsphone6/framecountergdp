@@ -6,6 +6,7 @@
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -58,6 +59,8 @@ namespace fpc {
         m.format = "GDR2";
         m.fps = rep.framerate;
         m.bot = rep.botInfo.name;
+        m.levelId = rep.levelInfo.id;
+        m.levelName = rep.levelInfo.name;
         for (auto const& in : rep.inputs) {
             m.rec.inputs.push_back(toInput(static_cast<double>(in.frame), rep.framerate, in.button, in.player2, in.down));
         }
@@ -88,6 +91,11 @@ namespace fpc {
         m.fps = root.contains("framerate") ? num(root["framerate"], 240.0) : 240.0;
         if (root.contains("bot") && root["bot"].isObject() && root["bot"].contains("name") && root["bot"]["name"].isString()) {
             m.bot = root["bot"]["name"].asString().unwrapOr("");
+        }
+        if (root.contains("level") && root["level"].isObject()) {
+            auto const& level = root["level"];
+            if (level.contains("id")) m.levelId = static_cast<uint32_t>(std::max(0.0, num(level["id"])));
+            if (level.contains("name") && level["name"].isString()) m.levelName = level["name"].asString().unwrapOr("");
         }
         auto inputs = root["inputs"].asArray();
         if (inputs.isErr()) return geode::Err(std::string("bad \"inputs\" list"));
@@ -258,6 +266,26 @@ namespace fpc {
             "Eclipse, GDMegaOverlay, Mega Hack and other 2.2 bots"));
     }
 
+    geode::Result<ImportedMacro, std::string> importMacroFile(std::string const& pathUtf8) {
+        auto bytes = file::readBinary(asp::fs::Path(pathUtf8));
+        if (!bytes) return geode::Err("couldn't read the file: " + bytes.unwrapErr().toString());
+        return importMacro(bytes.unwrap());
+    }
+
+    void useMacro(PlayLayer* pl, ImportedMacro const& m, std::string const& fileName, std::string const& prefix) {
+        if (!pl) return;
+        if (m.rec.inputs.empty()) {
+            Notification::create("That macro has no inputs", NotificationIcon::Warning)->show();
+            return;
+        }
+        saveRecording(levelKey(pl), m.rec);
+        auto msg = fmt::format("{} {} ({}, {} inputs{}{})", prefix, fileName, m.format, m.inputs,
+            std::fabs(m.fps - 240.0) > 0.01 ? fmt::format(", {:.0f} TPS mapped to 240", m.fps) : std::string(),
+            m.bot.empty() ? std::string() : ", recorded with " + m.bot);
+        log::info("{}", msg);
+        Notification::create(msg, NotificationIcon::Success, 4.f)->show();
+    }
+
     void pickAndImportMacro(geode::Function<void()> onDone) {
         file::FilePickOptions options;
         options.filters.push_back({"Bot macros (GDR)", {"*.gdr2", "*.gdr", "*.json"}});
@@ -284,18 +312,8 @@ namespace fpc {
                     Notification::create("Import failed: " + macro.unwrapErr(), NotificationIcon::Error, 4.f)->show();
                     return;
                 }
-                auto const& m = macro.unwrap();
-                if (m.rec.inputs.empty()) {
-                    Notification::create("That macro has no inputs", NotificationIcon::Warning)->show();
-                    return;
-                }
-                saveRecording(levelKey(pl), m.rec);
                 auto fileName = picked->filename() ? std::string(*picked->filename()) : std::string("macro");
-                auto msg = fmt::format("Imported {} ({}, {} inputs{}{})", fileName, m.format, m.inputs,
-                    std::fabs(m.fps - 240.0) > 0.01 ? fmt::format(", {:.0f} TPS mapped to 240", m.fps) : std::string(),
-                    m.bot.empty() ? std::string() : ", recorded with " + m.bot);
-                log::info("{}", msg);
-                Notification::create(msg, NotificationIcon::Success, 4.f)->show();
+                useMacro(pl, macro.unwrap(), fileName);
                 if (onDone) onDone();
             });
     }

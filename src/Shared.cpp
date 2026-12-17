@@ -310,6 +310,10 @@ namespace fpc {
         "0-0.25=<0.25 #FF40FF, 0.25-0.5 #FF288C, 0.5-0.75 #F55F4B, 0.75-1 #F5B441, 1-1.5 #F5F06E, 1.5-2 #82E687, "
         "2+ #6EC3F5";
 
+    char const* defaultBandText(bool cbf) {
+        return cbf ? kDefaultCbfBands : kDefaultFrameBands;
+    }
+
     struct BandCache {
         bool dirty = true;
         int version = 0;

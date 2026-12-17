@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.5.0",
+	"version": "v1.6.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -89,6 +89,22 @@
 			],
 			"default": "Balanced"
 		},
+		"macros-title": {
+			"name": "Macros",
+			"type": "title"
+		},
+		"auto-detect-macros": {
+			"name": "Auto-Detect Macros",
+			"description": "When you open a level that has no saved run, search your bots' macro folders (xdBot, Eclipse, GDMegaOverlay, Mega Hack, GDH and any other mod's folders, GD's replays/macros folders and this mod's macros folder) and load the newest macro recorded on that level.",
+			"type": "bool",
+			"default": true
+		},
+		"macro-folders": {
+			"name": "Macro Folders",
+			"description": "Extra folders to search for macros, separated by ;",
+			"type": "string",
+			"default": ""
+		},
 		"hud-title": {
 			"name": "Frame Window HUD",
 			"type": "title"
@@ -110,14 +126,23 @@
 			],
 			"default": "Frame Windows"
 		},
+		"band-editor": {
+			"name": "Band Editor",
+			"description": "Edit the counter's rows one by one: color, label and frame range, reorder, add or remove them. The text settings below hold the same bands.",
+			"type": "button",
+			"buttons": {
+				"frames": "Frame Bands",
+				"cbf": "CBF Bands"
+			}
+		},
 		"hud-bands": {
-			"name": "Frame Window Bands",
+			"name": "Frame Window Bands (text)",
 			"description": "The counter's rows, top to bottom, separated by commas. Each band is a range of frames (9-12, 4, or 13+ for 13 and up), then optionally =Label and a #RRGGBB color. Example: 9-12 #7A76FA, 7-8, 5-6=40Hz #82E687. Windows that fit no band aren't counted (no ring, no sound). To count windows wider than 12, raise Max Shift too. Clear it to get the default back.",
 			"type": "string",
 			"default": "9-12 #7A76FA, 7-8 #6EC3F5, 5-6 #82E687, 4 #F5F5F5, 3 #F5F06E, 2 #F5B441, 0-1=1 #F55F4B"
 		},
 		"cbf-bands": {
-			"name": "CBF Bands",
+			"name": "CBF Bands (text)",
 			"description": "Rows for the CBF Bands HUD mode: ranges of measured sub-frame widths (0.25-0.5, or 2+ for 2 and up), with optional =Label and #RRGGBB, separated by commas. Clear it to get the default back.",
 			"type": "string",
 			"default": "0-0.25=<0.25 #FF40FF, 0.25-0.5 #FF288C, 0.5-0.75 #F55F4B, 0.75-1 #F5B441, 1-1.5 #F5F06E, 1.5-2 #82E687, 2+ #6EC3F5"
@@ -195,11 +220,11 @@
 			"type": "bool",
 			"default": false
 		},
-		"show-trajectories": {
+		"show-projections": {
 			"name": "Trajectory Projections",
-			"description": "Yellow lines ahead of the player show the earliest and latest click that still survives each tight jump; red lines (ending in an X) show the first click too early / too late. Comes from the last count.",
+			"description": "Draw the earliest/latest paths that survive (yellow) and the first that die (red) ahead of every upcoming counted click. Off by default: with it off nothing shows a click before it happens, the ring only appears when you pass it.",
 			"type": "bool",
-			"default": true
+			"default": false
 		},
 		"hitborders": {
 			"name": "Hitborders",

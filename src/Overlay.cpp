@@ -541,7 +541,7 @@ namespace fpc {
 
         void updateTrajectories(ResultSet const& set) {
             if (!m_layer || !m_layer->m_objectLayer) return;
-            bool want = settingBool("show-trajectories") && !set.paths.empty() && set.paths.size() == set.results.size();
+            bool want = settingBool("show-projections") && !set.paths.empty() && set.paths.size() == set.results.size();
             if (!want) {
                 if (m_trajDraw) m_trajDraw->clear();
                 return;

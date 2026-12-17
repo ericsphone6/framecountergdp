@@ -152,6 +152,8 @@ namespace fpc {
         cocos2d::ccColor3B ring{255, 255, 255};  // rings and ring numbers (a stronger version)
     };
     std::vector<Band> parseBands(std::string const& text, bool cbf);
+    char const* defaultBandText(bool cbf);
+    void openBandEditor(bool cbf); // BandEditor.cpp
     std::vector<Band> const& frameBands();
     std::vector<Band> const& cbfBands();
     void bandsChanged();     // a band setting was edited: parse again

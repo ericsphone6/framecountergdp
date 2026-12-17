@@ -2,13 +2,13 @@
 
 #include "Analyzer.hpp"
 #include "Import.hpp"
+#include "MacroScan.hpp"
 #include "Playback.hpp"
 #include "Render.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemSpriteExtra.hpp>
 #include <Geode/binding/FLAlertLayer.hpp>
-#include <Geode/ui/GeodeUI.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <Geode/utils/file.hpp>
 
@@ -227,7 +227,7 @@ namespace fpc {
                 }
                 body += "\nCount: tests every jump. Replay: plays the run with the HUD, rings and trajectories "
                         "(safe mode). Render: records the replay to an .mp4 with ffmpeg (Windows / macOS). "
-                        "Import: load a GDR macro (.gdr2 / .gdr / .gdr.json).";
+                        "Import / Find Macros: load a GDR macro (.gdr2 / .gdr / .gdr.json).";
                 if (render::busy()) body += "\n\n" + render::statusText();
             }
             m_info->setString(body.c_str());
@@ -248,6 +248,7 @@ namespace fpc {
             m_buttons->updateLayout();
 
             m_extra->removeAllChildren();
+            this->addButton("Find Macros", menu_selector(CounterPopup::onFindMacros), true, m_extra, 0.55f, "GJ_button_02.png");
             this->addButton("Edit Bands", menu_selector(CounterPopup::onEditBands), true, m_extra, 0.55f, "GJ_button_02.png");
             if (render::supported()) {
                 this->addButton("Renders Folder", menu_selector(CounterPopup::onOpenRenders), true, m_extra, 0.55f, "GJ_button_02.png");
@@ -289,8 +290,13 @@ namespace fpc {
         }
 
         void onEditBands(CCObject*) {
-            // the band lists (and every other option) are in the mod settings
-            openSettingsPopup(Mod::get(), false);
+            openBandEditor(false);
+        }
+
+        void onFindMacros(CCObject*) {
+            openMacroFinder([] {
+                if (auto* popup = typeinfo_cast<CounterPopup*>(findCounterPopup())) popup->refresh();
+            });
         }
 
         enum class Start { Count, Replay, Render };

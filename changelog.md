@@ -1,3 +1,10 @@
+# 1.6.0
+- Macro auto-detection: when a level without a saved run opens, the mod searches your bots' folders (every mod's save and config folder, so xdBot, Eclipse, GDMegaOverlay, Mega Hack, GDH and others, plus GD's replays/macros folders and this mod's macros folder) and loads the newest macro recorded on that level (matched by level ID, then level name)
+- Find Macros: list every macro found for the open level and pick one
+- Band Editor: edit the counter's rows one by one (color picker, label, from/to), reorder, add, delete, reset. Open it from the counter menu (Edit Bands) or the mod settings (Band Editor)
+- Nothing marks a click before it happens anymore: trajectory projections are off by default, the ring only appears when you pass the click
+- New settings: Auto-Detect Macros, Macro Folders
+
 # 1.5.0
 - Render: record a replay (intro card included) to an .mp4 with ffmpeg, on Windows and macOS. Every frame steps the game exactly 1/fps, so the video is smooth. The level's song and the bell/ding sounds are mixed in. Settings: resolution, frame rate, quality, audio, ffmpeg path.
 - Editable HUD bands: set the counter's rows yourself (frame ranges, labels and colors), and the CBF bands too. Windows that fit no band aren't counted.
