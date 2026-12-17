@@ -120,6 +120,8 @@ namespace fpc {
             bool desync = false;
             bool fullReplay = false;  // simulated from the start of the level
             bool retryVerify = false;
+            // player paths for the trajectory projections
+            std::vector<cocos2d::CCPoint> pathMain, pathEarly, pathLate, pathEarlyFail, pathLateFail;
             void addSurvivor(int64_t t) {
                 if (!has) { low = high = t; has = true; }
                 else { low = std::min(low, t); high = std::max(high, t); }
@@ -193,6 +195,7 @@ namespace fpc {
         int m_conv = 0;
         bool m_legDone = false;
         bool m_legOk = false;
+        std::vector<cocos2d::CCPoint> m_legPath; // the tested player's path in this test run
 
         // input stream
         size_t m_cursor = 0;

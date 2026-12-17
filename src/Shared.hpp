@@ -64,8 +64,17 @@ namespace fpc {
         bool isCbfFramePerfect() const { return !desync && cbf && cbfWidth < 1.f; }
     };
 
+    // Paths the player takes when a jump is moved to the edges of its window
+    // (shown as trajectory projections): earliest/latest click that survives, and the
+    // first click too early / too late (those end where the player dies).
+    struct ResultPaths {
+        std::vector<cocos2d::CCPoint> early, late, earlyFail, lateFail;
+        bool empty() const { return early.empty() && late.empty() && earlyFail.empty() && lateFail.empty(); }
+    };
+
     struct ResultSet {
         std::vector<Result> results;
+        std::vector<ResultPaths> paths; // same order as results (may be empty)
         uint32_t captureEnd = 0;
         bool completed = false;
         std::string preset;
@@ -93,6 +102,7 @@ namespace fpc {
         bool injecting = false;       // handleButton call made by the counter
         bool restoring = false;       // our own checkpoint restore is running resetLevel
         bool pendingReset = false;    // reset the level on the next unpaused frame
+        bool playbackActive = false;  // a NaN-style replay is playing
         SplitState split;
 
         // moving objects: a running fingerprint of everything that moves or changes the
@@ -123,6 +133,14 @@ namespace fpc {
     void saveRecording(std::string const& key, Recording const& rec);
     bool loadResults(std::string const& key, ResultSet& out);
     void saveResults(std::string const& key, ResultSet const& set);
+    void loadTrajectories(std::string const& key, ResultSet& set);
+    void saveTrajectories(std::string const& key, ResultSet const& set);
+
+    // ---- display helpers (shared by the HUD, markers and click rings) ----
+    cocos2d::ccColor4F windowColor(Result const& r);
+    std::string windowLabel(Result const& r);
+    // 0 = no sound, 1 = bell (tight window), 2 = ding (loose window)
+    int windowSound(Result const& r);
 
     // ---- recorder ----
     void recorderBeginAttempt(PlayLayer* pl);

@@ -8,9 +8,9 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.2.2",
+	"version": "v1.3.0",
 	"developer": "solargd",
-	"description": "Auto-counts the frame window of every jump: frame perfects and CBF frame perfects.",
+	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
 		"utility",
 		"gameplay"
@@ -89,8 +89,8 @@
 			],
 			"default": "Balanced"
 		},
-		"display-title": {
-			"name": "Display",
+		"hud-title": {
+			"name": "Frame Window HUD",
 			"type": "title"
 		},
 		"show-hud": {
@@ -98,6 +98,17 @@
 			"description": "Shows frame perfects passed / total while you play a counted level.",
 			"type": "bool",
 			"default": true
+		},
+		"hud-mode": {
+			"name": "HUD Rows",
+			"description": "<cy>Frame Windows</c>: CBF-only, 1-frame, 2-frame, 3-frame, 4+ frame.\n<cp>CBF Bands</c>: sub-frame widths (<0.25f, 0.25-0.50f, ...).\n<cg>Both</c>: both lists.",
+			"type": "string",
+			"one-of": [
+				"Frame Windows",
+				"CBF Bands",
+				"Both"
+			],
+			"default": "Frame Windows"
 		},
 		"hud-position": {
 			"name": "Counter Position",
@@ -109,6 +120,16 @@
 				"Bottom Right"
 			],
 			"default": "Top Left"
+		},
+		"visuals-title": {
+			"name": "In-Game Visuals",
+			"type": "title"
+		},
+		"click-markers": {
+			"name": "Click Markers",
+			"description": "An animated ring and the window size pop up on the player the moment a tight jump happens, in the same color as its HUD row.",
+			"type": "bool",
+			"default": true
 		},
 		"show-markers": {
 			"name": "Show Window Markers",
@@ -122,34 +143,67 @@
 			"type": "bool",
 			"default": true
 		},
+		"show-trajectories": {
+			"name": "Trajectory Projections",
+			"description": "Yellow lines ahead of the player show the earliest and latest click that still survives each tight jump; red lines (ending in an X) show the first click too early / too late. Comes from the last count.",
+			"type": "bool",
+			"default": true
+		},
 		"marker-max-window": {
 			"name": "Mark Windows Up To",
-			"description": "Only draw markers for windows this many frames or tighter (CBF frame perfects are always drawn).",
+			"description": "Window bands, click markers and trajectories only show for windows this many frames or tighter (CBF frame perfects always show).",
 			"type": "int",
-			"default": 4,
+			"default": 3,
 			"min": 1,
 			"max": 32
+		},
+		"hitborders": {
+			"name": "Hitborders",
+			"description": "GD's own accurate hitboxes, in normal mode too: red hazards, blue solid blocks, green orbs, pads and portals.",
+			"type": "bool",
+			"default": false
+		},
+		"hide-decoration": {
+			"name": "Hide Decoration",
+			"description": "Hides everything in the level except the players, hitboxes and the counter's visuals. Use it with Hitborders to see the true gaps.",
+			"type": "bool",
+			"default": false
 		},
 		"sound-title": {
 			"name": "Sounds",
 			"type": "title"
 		},
-		"ding-frame-perfects": {
-			"name": "Ding on Frame Perfects",
-			"description": "Plays a sound when you pass a frame perfect.",
+		"play-bell": {
+			"name": "Bell on Tight Windows",
+			"description": "Undertaker's bell when you pass a window of Bell Max Window frames or tighter (CBF windows included).",
 			"type": "bool",
 			"default": true
 		},
-		"ding-cbf-frame-perfects": {
-			"name": "Ding on CBF Frame Perfects",
-			"type": "bool",
-			"default": false
+		"bell-max-window": {
+			"name": "Bell Max Window (frames)",
+			"type": "int",
+			"default": 2,
+			"min": 0,
+			"max": 16
 		},
-		"ding-sound": {
-			"name": "Ding Sound",
-			"description": "Any sound file from GD's Resources folder.",
-			"type": "string",
-			"default": "counter003.ogg"
+		"play-ding": {
+			"name": "Ding on Loose Windows",
+			"description": "Ding when you pass a window of Ding Min Window frames or more.",
+			"type": "bool",
+			"default": true
+		},
+		"ding-min-window": {
+			"name": "Ding Min Window (frames)",
+			"description": "4 = windows above 3 frames.",
+			"type": "int",
+			"default": 4,
+			"min": 1,
+			"max": 64
 		}
+	},
+	"resources": {
+		"files": [
+			"resources/*.mp3"
+		]
 	}
 }

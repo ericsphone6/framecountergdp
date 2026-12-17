@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <sstream>
 #include <cstdlib>
@@ -150,13 +151,109 @@ namespace fpc {
         return !out.results.empty();
     }
 
+    // ------------------------------------------------------------ trajectories (binary file per level)
+
+    static asp::fs::Path trajectoryFile(std::string const& key) {
+        return Mod::get()->getSaveDir() / fmt::format("traj-{}.bin", key);
+    }
+
+    void saveTrajectories(std::string const& key, ResultSet const& set) {
+        std::vector<uint8_t> out;
+        auto put32 = [&](uint32_t v) {
+            for (int i = 0; i < 4; i++) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        };
+        auto putF = [&](float f) {
+            uint32_t v;
+            std::memcpy(&v, &f, 4);
+            put32(v);
+        };
+        put32(0x31505046); // "FPP1"
+        put32(static_cast<uint32_t>(set.paths.size()));
+        for (auto const& rp : set.paths) {
+            for (auto const* path : {&rp.early, &rp.late, &rp.earlyFail, &rp.lateFail}) {
+                put32(static_cast<uint32_t>(path->size()));
+                for (auto const& pt : *path) {
+                    putF(pt.x);
+                    putF(pt.y);
+                }
+            }
+        }
+        auto res = file::writeBinary(trajectoryFile(key), out);
+        if (!res) log::warn("Couldn't save trajectories: {}", res.unwrapErr());
+    }
+
+    void loadTrajectories(std::string const& key, ResultSet& set) {
+        set.paths.clear();
+        auto res = file::readBinary(trajectoryFile(key));
+        if (!res) return;
+        auto const& data = res.unwrap();
+        size_t pos = 0;
+        auto get32 = [&](uint32_t& v) {
+            if (pos + 4 > data.size()) return false;
+            v = 0;
+            for (int i = 0; i < 4; i++) v |= static_cast<uint32_t>(data[pos + i]) << (8 * i);
+            pos += 4;
+            return true;
+        };
+        uint32_t magic = 0, count = 0;
+        if (!get32(magic) || magic != 0x31505046 || !get32(count) || count != set.results.size()) return;
+        std::vector<ResultPaths> paths(count);
+        for (auto& rp : paths) {
+            for (auto* path : {&rp.early, &rp.late, &rp.earlyFail, &rp.lateFail}) {
+                uint32_t n = 0;
+                if (!get32(n) || n > 100000) return;
+                path->reserve(n);
+                for (uint32_t i = 0; i < n; i++) {
+                    uint32_t xv = 0, yv = 0;
+                    if (!get32(xv) || !get32(yv)) return;
+                    float x, y;
+                    std::memcpy(&x, &xv, 4);
+                    std::memcpy(&y, &yv, 4);
+                    path->push_back({x, y});
+                }
+            }
+        }
+        set.paths = std::move(paths);
+    }
+
+    // ------------------------------------------------------------ display helpers
+
+    cocos2d::ccColor4F windowColor(Result const& r) {
+        if (r.window <= 0) return {1.f, 0.25f, 1.f, 1.f};            // only possible with CBF
+        if (r.window == 1) {
+            if (r.isCbfFramePerfect()) return {1.f, 0.1f, 0.45f, 1.f}; // frame perfect even with CBF
+            return {1.f, 0.25f, 0.25f, 1.f};
+        }
+        if (r.window == 2) return {1.f, 0.6f, 0.15f, 1.f};
+        if (r.window == 3) return {1.f, 0.92f, 0.2f, 1.f};
+        if (r.window <= 5) return {0.35f, 1.f, 0.45f, 1.f};
+        return {0.35f, 0.8f, 1.f, 1.f};
+    }
+
+    std::string windowLabel(Result const& r) {
+        std::string s = r.window <= 0 ? std::string("CBF") : fmt::format("{}f", r.window);
+        if (r.clampL || r.clampR) s += "+";
+        if (r.cbf) s += fmt::format(" {:.2f}", r.cbfWidth);
+        return s;
+    }
+
+    int windowSound(Result const& r) {
+        if (r.desync) return 0;
+        int bellMax = static_cast<int>(settingInt("bell-max-window"));
+        int dingMin = static_cast<int>(settingInt("ding-min-window"));
+        bool tight = r.window <= bellMax || (r.cbf && r.cbfWidth <= static_cast<float>(bellMax));
+        if (tight && !(r.clampL || r.clampR) && settingBool("play-bell")) return 1;
+        if (r.window >= dingMin && settingBool("play-ding")) return 2;
+        return 0;
+    }
+
     // ------------------------------------------------------------ recorder
 
     void recorderBeginAttempt(PlayLayer* pl) {
         auto& G = g();
         G.attempt = {};
         G.attemptEnded = false;
-        G.attemptActive = pl && !pl->m_isPracticeMode && settingBool("record-attempts");
+        G.attemptActive = pl && !pl->m_isPracticeMode && !G.playbackActive && settingBool("record-attempts");
     }
 
     void recorderInput(bool down, int button, bool isPlayer1) {

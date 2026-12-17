@@ -444,6 +444,7 @@ namespace fpc {
         m_set.completed = m_rec.completed;
         m_set.preset = m_preset;
         saveResults(m_key, m_set);
+        saveTrajectories(m_key, m_set);
 
         auto& G = g();
         G.shown = m_set;
@@ -520,6 +521,14 @@ namespace fpc {
             }
             case Mode::Leg: {
                 if (m_legDone) break;
+                if (!m_died && m_legPath.size() < 600) {
+                    auto const& tg = m_targets[m_cur];
+                    uint32_t pressMin = std::min(tg.T, m_ov.tick);
+                    if (t + 3 >= pressMin) {
+                        auto* p = tg.p2 && pl->m_player2 ? pl->m_player2 : pl->m_player1;
+                        if (p) m_legPath.push_back(p->getPosition());
+                    }
+                }
                 if (m_ended && (!m_died || m_deathTick >= m_endTick)) {
                     m_legDone = true; // made it to the end of the level
                     m_legOk = true;
@@ -671,6 +680,7 @@ namespace fpc {
                         r.p2 = m_targets[i].p2;
                         r.desync = true;
                         m_set.results.push_back(r);
+                        m_set.paths.push_back({});
                     }
                     log::warn("Replay died while walking at tick {}", m_deathTick);
                     this->finish(pl);
@@ -861,6 +871,7 @@ namespace fpc {
         m_ov.frac = static_cast<float>(time - std::floor(time));
         m_legTime = time;
         m_legStrict = strict;
+        m_legPath.clear();
         uint32_t pressTick = std::max(tg.T, m_ov.tick);
         m_convFrom = pressTick + 1;
         m_legEnd = std::min<uint32_t>(m_captureEnd, pressTick + m_horizon);
@@ -890,6 +901,7 @@ namespace fpc {
                     j.desync = true;
                     j.stage = Stage::Done;
                 } else {
+                    j.pathMain = m_legPath;
                     if (tg.frac <= 1e-6f) j.addSurvivor(tg.T);
                     j.stage = Stage::ScanL;
                     j.scan = tg.frac > 1e-6f ? static_cast<int64_t>(tg.T) : static_cast<int64_t>(tg.T) - 1;
@@ -897,9 +909,11 @@ namespace fpc {
                 break;
             case Stage::ScanL:
                 if (ok) {
+                    j.pathEarly = m_legPath;
                     j.addSurvivor(j.scan);
                     j.scan--;
                 } else {
+                    j.pathEarlyFail = m_legPath;
                     j.hasFailL = true;
                     j.failL = j.scan;
                     j.stage = Stage::ScanR;
@@ -908,9 +922,11 @@ namespace fpc {
                 break;
             case Stage::ScanR:
                 if (ok) {
+                    j.pathLate = m_legPath;
                     j.addSurvivor(j.scan);
                     j.scan++;
                 } else {
+                    j.pathLateFail = m_legPath;
                     j.hasFailR = true;
                     j.failR = j.scan;
                     j.stage = Stage::EdgeL;
@@ -1034,6 +1050,15 @@ namespace fpc {
             r.xL = r.xR = r.x;
         }
         m_set.results.push_back(r);
+
+        ResultPaths rp;
+        if (!j.desync) {
+            rp.early = j.pathEarly.empty() ? j.pathMain : j.pathEarly;
+            rp.late = j.pathLate.empty() ? j.pathMain : j.pathLate;
+            rp.earlyFail = j.pathEarlyFail;
+            rp.lateFail = j.pathLateFail;
+        }
+        m_set.paths.push_back(std::move(rp));
     }
 
     void Analyzer::nextTarget(PlayLayer* pl) {

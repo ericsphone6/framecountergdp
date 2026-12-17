@@ -1,4 +1,6 @@
 #include "Analyzer.hpp"
+#include "Menu.hpp"
+#include "Playback.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemSpriteExtra.hpp>
@@ -41,6 +43,7 @@ class $modify(FPCBaseLayer, GJBaseGameLayer) {
                 pl->resetLevel();
                 an.applySavedStats(pl);
             }
+            fpc::Playback::get().beginIfPending(pl);
             G.inStep = true;
             GJBaseGameLayer::update(dt);
             G.inStep = false;
@@ -86,6 +89,7 @@ class $modify(FPCBaseLayer, GJBaseGameLayer) {
             G.split.rot1 = false;
             G.split.rot2 = false;
             Analyzer::get().onTickStart(PlayLayer::get());
+            fpc::Playback::get().onTickStart(PlayLayer::get());
         }
 
         bool prevIn = G.inProcessCommands;
@@ -139,8 +143,8 @@ class $modify(FPCBaseLayer, GJBaseGameLayer) {
         if (!fpc::isMainLayer(this)) return GJBaseGameLayer::handleButton(down, button, isPlayer1);
 
         auto& G = fpc::g();
-        if (Analyzer::get().running()) {
-            if (!G.injecting) return; // your own clicks don't count while the replay runs
+        if (Analyzer::get().running() || G.playbackActive) {
+            if (!G.injecting) return; // your own clicks don't count while a replay runs
         } else {
             fpc::recorderInput(down, button, isPlayer1);
         }
@@ -172,6 +176,7 @@ class $modify(FPCPlayLayer, PlayLayer) {
         G.tick = 0;
         fpc::recorderBeginAttempt(this);
         fpc::loadResults(fpc::levelKey(this), G.shown);
+        fpc::loadTrajectories(fpc::levelKey(this), G.shown);
         G.markersDirty = true;
         fpc::overlayAttach(this);
     }
@@ -181,11 +186,15 @@ class $modify(FPCPlayLayer, PlayLayer) {
         if (G.restoring) return PlayLayer::resetLevel(); // counter rewind: it sets the tick itself
 
         bool counting = Analyzer::get().running();
-        if (!counting) fpc::recorderEndAttempt(this, false); // a restart keeps the run up to here
+        bool replayReset = fpc::Playback::get().resetting();
+        if (!counting && !replayReset) {
+            fpc::Playback::get().onLevelReset(this); // a death or restart ends a replay
+            fpc::recorderEndAttempt(this, false);    // a restart keeps the run up to here
+        }
         PlayLayer::resetLevel();
         G.tick = 0;
         G.split = {};
-        if (!counting) fpc::recorderBeginAttempt(this);
+        if (!counting && !replayReset) fpc::recorderBeginAttempt(this);
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
@@ -196,6 +205,7 @@ class $modify(FPCPlayLayer, PlayLayer) {
             an.onDeath(this); // test runs never really die, they just get marked
             return;
         }
+        if (fpc::g().playbackActive) fpc::Playback::get().onDeath(this);
         PlayLayer::destroyPlayer(player, object);
         if (m_playerDied) fpc::recorderEndAttempt(this, false);
     }
@@ -204,6 +214,12 @@ class $modify(FPCPlayLayer, PlayLayer) {
         auto& an = Analyzer::get();
         if (an.running()) {
             an.onLevelEnd(this);
+            return;
+        }
+        if (fpc::g().playbackActive) {
+            fpc::Playback::get().onLevelComplete(this);
+            m_isTestMode = true; // safe mode: a replay never counts as a completion
+            PlayLayer::levelComplete();
             return;
         }
         fpc::recorderEndAttempt(this, true);
@@ -236,6 +252,7 @@ class $modify(FPCPlayLayer, PlayLayer) {
     void onQuit() {
         auto& an = Analyzer::get();
         if (an.running()) an.cancel(this, "left the level, counting stopped", true);
+        fpc::Playback::get().onQuit(this);
         fpc::g().pendingReset = false;
         fpc::overlayDetach();
         PlayLayer::onQuit();
@@ -251,7 +268,7 @@ class $modify(FPCPlayer, PlayerObject) {
         auto& G = fpc::g();
         auto& sp = G.split;
         auto* pl = PlayLayer::get();
-        if (sp.mid || !pl || !Analyzer::get().running()) return PlayerObject::update(dt);
+        if (sp.mid || !pl || !(Analyzer::get().running() || G.playbackActive)) return PlayerObject::update(dt);
         if (this == pl->m_player2 && sp.p2Done) return; // already stepped inside player 1's split
         if (sp.pending.empty() || this != pl->m_player1) return PlayerObject::update(dt);
 
@@ -359,118 +376,15 @@ class $modify(FPCPlayer, PlayerObject) {
 
 class $modify(FPCStats, GameStatsManager) {
     void incrementStat(char const* key, int amount) {
-        if (Analyzer::get().running()) return; // replays don't add jumps/attempts to your stats
+        if (Analyzer::get().running() || fpc::g().playbackActive) return; // replays don't add to your stats
         GameStatsManager::incrementStat(key, amount);
     }
 };
 
 // ================================================================ pause menu
 
-// The pause menu, wherever GD put it (normally straight under the scene)
-static PauseLayer* findPauseLayer() {
-    auto* scene = CCDirector::get()->getRunningScene();
-    if (!scene) return nullptr;
-    if (auto* pause = scene->getChildByType<PauseLayer>(0)) return pause;
-    if (auto* pl = PlayLayer::get()) {
-        if (auto* pause = pl->getChildByType<PauseLayer>(0)) return pause;
-    }
-    return nullptr;
-}
-
-static FLAlertLayer* findCounterPopup() {
-    auto* scene = CCDirector::get()->getRunningScene();
-    return scene ? typeinfo_cast<FLAlertLayer*>(scene->getChildByID("counter-popup"_spr)) : nullptr;
-}
-
-// Leave the pause menu after pressing Count (or just unpause if there's no pause menu)
-static void resumeLevel() {
-    if (auto* pause = findPauseLayer()) {
-        pause->onResume(nullptr);
-    } else if (auto* pl = PlayLayer::get(); pl && pl->m_isPaused) {
-        pl->resume();
-    }
-}
-
-static void openCounterMenu() {
-    auto* pl = PlayLayer::get();
-    if (!pl || findCounterPopup()) return;
-    auto& an = Analyzer::get();
-
-    if (an.running()) {
-        auto* popup = geode::createQuickPopup("Frame Perfect Counter", an.progressText() + "\n\nStop counting?", "Keep going",
-            "Stop", [](FLAlertLayer*, bool stop) {
-                if (stop) Analyzer::get().cancel(PlayLayer::get(), "counting cancelled", false);
-            });
-        if (popup) popup->setID("counter-popup"_spr);
-        return;
-    }
-
-    auto key = fpc::levelKey(pl);
-    fpc::Recording rec;
-    bool have = fpc::loadRecording(key, rec);
-    auto const& shown = fpc::g().shown;
-
-    std::string body;
-    if (have) {
-        size_t presses = std::count_if(rec.inputs.begin(), rec.inputs.end(), [](fpc::Input const& in) {
-            return in.down && in.button == 1;
-        });
-        body += fmt::format("Saved run: <cy>{}</c> jumps, {}.\n", presses,
-            rec.completed ? "<cg>completed</c>" : fmt::format("died at tick {}", rec.endTick));
-    } else {
-        body += "No run saved for this level yet. Play an attempt (practice mode off) and it gets recorded.\n";
-    }
-    if (!shown.results.empty()) {
-        body += fmt::format("Last count ({}): <cr>{}</c> frame perfects, <cp>{}</c> CBF frame perfects over {} jumps.\n",
-            shown.preset, shown.framePerfects(), shown.cbfFramePerfects(), shown.results.size());
-    }
-    body += "\n<cl>Count</c> replays the run in the engine and moves every jump earlier and later "
-            "(whole frames, then sub-frame steps for CBF) until it stops surviving. "
-            "The level fast-forwards and rewinds a lot while it works. Pause to stop it.";
-
-    auto* popup = geode::createQuickPopup("Frame Perfect Counter", body, "Close", have ? "Count" : nullptr, 400.f,
-        [rec](FLAlertLayer*, bool count) {
-            if (!count) return;
-            std::string error;
-            if (!Analyzer::get().start(PlayLayer::get(), rec, error)) {
-                FLAlertLayer::create("Frame Perfect Counter", error, "OK")->show();
-                return;
-            }
-            resumeLevel();
-        });
-    if (popup) popup->setID("counter-popup"_spr);
-}
-
-// The customizable "Open Counter Menu" keybind (mod settings, or Geode's keybinds list).
-// In a level it pauses the game and opens the menu; pressing it again closes the menu.
-static bool onMenuKeybind() {
-    auto* pl = PlayLayer::get();
-    log::info("Open Counter Menu keybind pressed ({})", pl ? "in a level" : "not in a level");
-    if (!pl) return false; // only does something inside a level
-
-    if (auto* open = findCounterPopup()) {
-        open->keyBackClicked(); // already open: close it
-        return true;
-    }
-    if (pl->m_hasCompletedLevel || pl->m_levelEndAnimationStarted) {
-        log::info("Level is ending, not opening the counter menu");
-        return false;
-    }
-    if (findPauseLayer()) {
-        openCounterMenu();
-        return true;
-    }
-
-    if (!pl->m_isPaused) pl->pauseGame(false);
-    // GD can finish building the pause menu after this frame, so open the menu on the next
-    // one. If there's still no pause menu then, it opens on top of the level anyway.
-    queueInMainThread([] {
-        if (!PlayLayer::get()) return;
-        log::info("Opening the counter menu (pause menu {})", findPauseLayer() ? "found" : "not found");
-        openCounterMenu();
-    });
-    return true;
-}
+using fpc::openCounterMenu;
+using fpc::onMenuKeybind;
 
 class $modify(FPCPause, PauseLayer) {
     // Run after Node IDs has named the pause menu's parts, or "right-button-menu" doesn't exist yet

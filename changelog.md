@@ -1,3 +1,13 @@
+# 1.3.0
+- NaN-style replays: play your run or an imported macro with the HUD, click rings and trajectories (safe mode)
+- Macro import: GDR (.gdr2, .gdr, .gdr.json) from xdBot, Eclipse, GDMegaOverlay, Mega Hack and other 2.2 bots
+- Frame window HUD: color-coded rows for 1/2/3-frame windows or CBF bands, counted as you pass them
+- Click markers: animated rings on the player at every tight jump
+- Trajectory projections from the counter's test runs
+- Hitborders (GD's accurate hitboxes) and Hide Decoration
+- Bell sound on tight windows, ding on loose ones
+- Every visual can be turned off in the settings
+
 # 1.2.2
 - Fix the macOS build (it linked against a volume function GD doesn't export on Mac)
 - Fix builds when the source files are at the top of the repo instead of in src
