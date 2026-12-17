@@ -1,0 +1,155 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091",
+		"mac": "2.2091",
+		"ios": "2.2091"
+	},
+	"id": "solargd.frame-perfect-counter",
+	"name": "Frame Perfect Counter",
+	"version": "v1.2.1",
+	"developer": "solargd",
+	"description": "Auto-counts the frame window of every jump: frame perfects and CBF frame perfects.",
+	"tags": [
+		"utility",
+		"gameplay"
+	],
+	"dependencies": {
+		"geode.node-ids": ">=v1.24.0-beta.1"
+	},
+	"settings": {
+		"controls-title": {
+			"name": "Controls",
+			"type": "title"
+		},
+		"menu-keybind": {
+			"name": "Open Counter Menu",
+			"description": "Opens the Frame Perfect Counter menu while you're in a level (it pauses the game first). Press it again to close the menu. Click the key to change it; it's also in Geode's keybinds list.",
+			"type": "keybind",
+			"default": "Alt+F",
+			"category": "gameplay"
+		},
+		"counting-title": {
+			"name": "Counting",
+			"type": "title"
+		},
+		"record-attempts": {
+			"name": "Record Attempts",
+			"description": "Record your inputs in normal mode so a run can be counted. The furthest attempt (or the newest completed one) is kept for each level.",
+			"type": "bool",
+			"default": true
+		},
+		"accuracy": {
+			"name": "Accuracy",
+			"description": "<cg>Fast</c>: 1/8 frame CBF precision, short look-ahead.\n<cy>Normal</c>: 1/64 frame CBF precision.\n<cr>Absolute</c>: 1/1024 frame CBF precision and a long look-ahead after every shifted jump. Slow, most accurate.",
+			"type": "string",
+			"one-of": [
+				"Fast",
+				"Normal",
+				"Absolute"
+			],
+			"default": "Normal"
+		},
+		"rewind-mode": {
+			"name": "Moving Objects",
+			"description": "How each test run gets back to the moment before a jump.\n<cg>Auto</c>: fast checkpoint rewinds. A jump where moving objects or triggers don't come back exactly gets re-simulated from the start of the level instead.\n<cy>Checkpoints Only</c>: fastest, those jumps are skipped.\n<cr>Full Replay</c>: every test run is simulated from the start, moving objects and all. Exact, much slower.",
+			"type": "string",
+			"one-of": [
+				"Auto",
+				"Checkpoints Only",
+				"Full Replay"
+			],
+			"default": "Auto"
+		},
+		"max-shift": {
+			"name": "Max Shift (frames)",
+			"description": "How far each jump gets moved earlier and later before the counter stops looking. Windows bigger than this show as \"N+\". Lower is faster.",
+			"type": "int",
+			"default": 8,
+			"min": 1,
+			"max": 32
+		},
+		"cbf-max-window": {
+			"name": "Measure CBF Windows Up To",
+			"description": "Measure the sub-frame (Click Between Frames) width of windows up to this many frames. A CBF frame perfect is only possible on 1 frame windows, bigger values just give more detailed labels.",
+			"type": "int",
+			"default": 2,
+			"min": 0,
+			"max": 16
+		},
+		"count-speed": {
+			"name": "Counting Speed",
+			"description": "How much of each frame goes to counting. Max is fastest but the game gets choppy while it runs.",
+			"type": "string",
+			"one-of": [
+				"Smooth",
+				"Balanced",
+				"Max"
+			],
+			"default": "Balanced"
+		},
+		"display-title": {
+			"name": "Display",
+			"type": "title"
+		},
+		"show-hud": {
+			"name": "Show Counter",
+			"description": "Shows frame perfects passed / total while you play a counted level.",
+			"type": "bool",
+			"default": true
+		},
+		"hud-position": {
+			"name": "Counter Position",
+			"type": "string",
+			"one-of": [
+				"Top Left",
+				"Top Right",
+				"Bottom Left",
+				"Bottom Right"
+			],
+			"default": "Top Left"
+		},
+		"show-markers": {
+			"name": "Show Window Markers",
+			"description": "Draws a band over every counted jump showing where in the level you can click.",
+			"type": "bool",
+			"default": true
+		},
+		"show-labels": {
+			"name": "Show Window Labels",
+			"description": "Text above each marker: frames (\"1f\") and the CBF width in frames (\"1f 0.62\").",
+			"type": "bool",
+			"default": true
+		},
+		"marker-max-window": {
+			"name": "Mark Windows Up To",
+			"description": "Only draw markers for windows this many frames or tighter (CBF frame perfects are always drawn).",
+			"type": "int",
+			"default": 4,
+			"min": 1,
+			"max": 32
+		},
+		"sound-title": {
+			"name": "Sounds",
+			"type": "title"
+		},
+		"ding-frame-perfects": {
+			"name": "Ding on Frame Perfects",
+			"description": "Plays a sound when you pass a frame perfect.",
+			"type": "bool",
+			"default": true
+		},
+		"ding-cbf-frame-perfects": {
+			"name": "Ding on CBF Frame Perfects",
+			"type": "bool",
+			"default": false
+		},
+		"ding-sound": {
+			"name": "Ding Sound",
+			"description": "Any sound file from GD's Resources folder.",
+			"type": "string",
+			"default": "counter003.ogg"
+		}
+	}
+}

@@ -1,0 +1,1070 @@
+#include "Analyzer.hpp"
+
+#include <Geode/binding/FMODAudioEngine.hpp>
+#include <Geode/binding/LevelSettingsObject.hpp>
+#include <Geode/ui/Notification.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace fpc {
+
+    // ============================================================ player extras
+
+    void PlayerExtra::capture(PlayerObject* p) {
+        yVelocity = p->m_yVelocity;
+        fallSpeed = p->m_fallSpeed;
+        yVelocityBeforeSlope = p->m_yVelocityBeforeSlope;
+        dashX = p->m_dashX;
+        dashY = p->m_dashY;
+        dashAngle = p->m_dashAngle;
+        dashStartTime = p->m_dashStartTime;
+        slopeStartTime = p->m_slopeStartTime;
+        groundYVelocity = p->m_groundYVelocity;
+        lastJumpTime = p->m_lastJumpTime;
+        lastLandTime = p->m_lastLandTime;
+        lastFlipTime = p->m_lastFlipTime;
+        lastSpiderFlipTime = p->m_lastSpiderFlipTime;
+        totalTime = p->m_totalTime;
+        platformerXVelocity = p->m_platformerXVelocity;
+        currentSlopeYVelocity = p->m_currentSlopeYVelocity;
+        slopeRotation = p->m_slopeRotation;
+        slopeAngle = p->m_slopeAngle;
+        slopeVelocity = p->m_slopeVelocity;
+        gravityMod = p->m_gravityMod;
+        rotation = p->getRotation();
+        isOnGround = p->m_isOnGround;
+        isOnSlope = p->m_isOnSlope;
+        wasOnSlope = p->m_wasOnSlope;
+        jumpBuffered = p->m_jumpBuffered;
+        stateRingJump = p->m_stateRingJump;
+        wasJumpBuffered = p->m_wasJumpBuffered;
+        wasRobotJump = p->m_wasRobotJump;
+        stateJumpBuffered = p->m_stateJumpBuffered;
+        statePreJump = p->m_statePreJump;
+        touchedRing = p->m_touchedRing;
+        touchedCustomRing = p->m_touchedCustomRing;
+        touchedGravityPortal = p->m_touchedGravityPortal;
+        touchedPad = p->m_touchedPad;
+        isRising = p->m_isRising;
+        touchingGround = p->m_touchingGround;
+        wasTouchingGround = p->m_wasTouchingGround;
+        hasStartedFalling = p->m_hasStartedFalling;
+        ringJumpedSincePress = p->m_ringJumpedSincePress;
+        isDashing = p->m_isDashing;
+        isAccelerating = p->m_isAccelerating;
+        landedSinceFlip = p->m_landedSinceFlip;
+        isCollidingWithSlope = p->m_isCollidingWithSlope;
+        collidingBetweenSteps = p->m_collidingBetweenSteps;
+        lastCollisionBottom = p->m_lastCollisionBottom;
+        lastCollisionTop = p->m_lastCollisionTop;
+        lastCollisionLeft = p->m_lastCollisionLeft;
+        lastCollisionRight = p->m_lastCollisionRight;
+        prevCollisionBottom = p->m_prevCollisionBottom;
+        prevCollisionTop = p->m_prevCollisionTop;
+        stateOnGround = p->m_stateOnGround;
+        stateBoostY = p->m_stateBoostY;
+        stateBoostX = p->m_stateBoostX;
+        stateNoWallPush = p->m_stateNoWallPush;
+        stateScale = p->m_stateScale;
+        stateNoAutoJump = p->m_stateNoAutoJump;
+        stateDartSlide = p->m_stateDartSlide;
+        stateHitHead = p->m_stateHitHead;
+        stateFlipGravity = p->m_stateFlipGravity;
+        stateForce = p->m_stateForce;
+        reverseCooldown = p->m_reverseCooldown;
+        dashRing = p->m_dashRing;
+        holdingButtons = p->m_holdingButtons;
+        lastPosition = p->m_lastPosition;
+        nodePosition = p->getPosition();
+        physPosition = p->m_position;
+        gravity = p->m_gravity;
+        speedMultiplier = p->m_speedMultiplier;
+    }
+
+    void PlayerExtra::apply(PlayerObject* p) const {
+        p->m_yVelocity = yVelocity;
+        p->m_fallSpeed = fallSpeed;
+        p->m_yVelocityBeforeSlope = yVelocityBeforeSlope;
+        p->m_dashX = dashX;
+        p->m_dashY = dashY;
+        p->m_dashAngle = dashAngle;
+        p->m_dashStartTime = dashStartTime;
+        p->m_slopeStartTime = slopeStartTime;
+        p->m_groundYVelocity = groundYVelocity;
+        p->m_lastJumpTime = lastJumpTime;
+        p->m_lastLandTime = lastLandTime;
+        p->m_lastFlipTime = lastFlipTime;
+        p->m_lastSpiderFlipTime = lastSpiderFlipTime;
+        p->m_totalTime = totalTime;
+        p->m_platformerXVelocity = platformerXVelocity;
+        p->m_currentSlopeYVelocity = currentSlopeYVelocity;
+        p->m_slopeRotation = slopeRotation;
+        p->m_slopeAngle = slopeAngle;
+        p->m_slopeVelocity = slopeVelocity;
+        p->m_gravityMod = gravityMod;
+        p->setRotation(rotation);
+        p->m_isOnGround = isOnGround;
+        p->m_isOnSlope = isOnSlope;
+        p->m_wasOnSlope = wasOnSlope;
+        p->m_jumpBuffered = jumpBuffered;
+        p->m_stateRingJump = stateRingJump;
+        p->m_wasJumpBuffered = wasJumpBuffered;
+        p->m_wasRobotJump = wasRobotJump;
+        p->m_stateJumpBuffered = stateJumpBuffered;
+        p->m_statePreJump = statePreJump;
+        p->m_touchedRing = touchedRing;
+        p->m_touchedCustomRing = touchedCustomRing;
+        p->m_touchedGravityPortal = touchedGravityPortal;
+        p->m_touchedPad = touchedPad;
+        p->m_isRising = isRising;
+        p->m_touchingGround = touchingGround;
+        p->m_wasTouchingGround = wasTouchingGround;
+        p->m_hasStartedFalling = hasStartedFalling;
+        p->m_ringJumpedSincePress = ringJumpedSincePress;
+        p->m_isDashing = isDashing;
+        p->m_isAccelerating = isAccelerating;
+        p->m_landedSinceFlip = landedSinceFlip;
+        p->m_isCollidingWithSlope = isCollidingWithSlope;
+        p->m_collidingBetweenSteps = collidingBetweenSteps;
+        p->m_lastCollisionBottom = lastCollisionBottom;
+        p->m_lastCollisionTop = lastCollisionTop;
+        p->m_lastCollisionLeft = lastCollisionLeft;
+        p->m_lastCollisionRight = lastCollisionRight;
+        p->m_prevCollisionBottom = prevCollisionBottom;
+        p->m_prevCollisionTop = prevCollisionTop;
+        p->m_stateOnGround = stateOnGround;
+        p->m_stateBoostY = stateBoostY;
+        p->m_stateBoostX = stateBoostX;
+        p->m_stateNoWallPush = stateNoWallPush;
+        p->m_stateScale = stateScale;
+        p->m_stateNoAutoJump = stateNoAutoJump;
+        p->m_stateDartSlide = stateDartSlide;
+        p->m_stateHitHead = stateHitHead;
+        p->m_stateFlipGravity = stateFlipGravity;
+        p->m_stateForce = stateForce;
+        p->m_reverseCooldown = reverseCooldown;
+        p->m_dashRing = dashRing;
+        p->m_holdingButtons = holdingButtons;
+        p->m_gravity = gravity;
+        p->m_speedMultiplier = speedMultiplier;
+        p->setPosition(nodePosition);
+        p->m_position = physPosition;
+        p->m_lastPosition = lastPosition;
+    }
+
+    // ============================================================ basics
+
+    Analyzer& Analyzer::get() {
+        static Analyzer s_analyzer;
+        return s_analyzer;
+    }
+
+    static bool twoPlayerLevel(PlayLayer* pl) {
+        return pl && pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode;
+    }
+
+    Snapshot Analyzer::takeSnapshot(PlayLayer* pl) {
+        Snapshot s;
+        s.cp = pl->createCheckpoint();
+        s.tick = g().tick;
+        if (pl->m_player1) s.p1.capture(pl->m_player1);
+        if (pl->m_player2) {
+            s.p2.capture(pl->m_player2);
+            s.hasP2 = true;
+        }
+        return s;
+    }
+
+    // GD's resetLevel resumes from the last entry of m_checkpointArray, practice mode
+    // or not, so a rewind is: put our checkpoint there, reset, take it back out.
+    void Analyzer::restore(PlayLayer* pl, Snapshot const& s) {
+        auto& G = g();
+        G.split = {};
+        G.restoring = true;
+        G.worldMuted = true;
+        pl->m_checkpointArray->removeAllObjects();
+        pl->m_checkpointArray->addObject(s.cp.data());
+        pl->resetLevel();
+        pl->m_checkpointArray->removeAllObjects();
+        G.worldMuted = false;
+        G.restoring = false;
+        G.worldHash = this->hashAt(s.tick);
+
+        if (pl->m_player1) s.p1.apply(pl->m_player1);
+        if (s.hasP2 && pl->m_player2) s.p2.apply(pl->m_player2);
+        G.tick = s.tick;
+        G.inStep = false;
+        this->settleAnticheatSpike(pl);
+
+        m_died = false;
+        m_deathTick = 0;
+        m_ended = false;
+        m_cursor = this->firstInputAfter(s.tick);
+    }
+
+    // Back to the very start, exactly like the capture began (moving objects included).
+    void Analyzer::resetFromStart(PlayLayer* pl) {
+        auto& G = g();
+        G.split = {};
+        G.worldMuted = true;
+        pl->m_checkpointArray->removeAllObjects(); // platformer checkpoints would hijack the reset
+        pl->resetLevel(); // from the start (or the start pos the run was recorded from)
+        G.worldMuted = false;
+        G.tick = 0;
+        G.inStep = false;
+        G.worldHash = 0;
+        m_cursor = 0;
+        m_died = false;
+        m_deathTick = 0;
+        m_ended = false;
+    }
+
+    uint64_t Analyzer::hashAt(uint32_t tick) const {
+        return tick < m_hashPath.size() ? m_hashPath[tick] : 0;
+    }
+
+    // A reset outside practice mode re-arms GD's anticheat spike, and until GD has had it,
+    // collision passes skip part of the player's post-collision step. The recording had it
+    // settled long ago, so hand it over right away (it only sets a flag, it never kills).
+    void Analyzer::settleAnticheatSpike(PlayLayer* pl) {
+        if (!pl->m_anticheatSpike || pl->m_damageVerified) return;
+        if (!pl->m_player1 || pl->m_player1->m_isDead) return;
+        pl->destroyPlayer(pl->m_player1, pl->m_anticheatSpike);
+    }
+
+    PathSample Analyzer::sample(PlayLayer* pl) const {
+        PathSample s;
+        if (auto* p = pl->m_player1) {
+            auto pos = p->getPosition();
+            s.x1 = pos.x;
+            s.y1 = pos.y;
+            s.vy1 = static_cast<float>(p->m_yVelocity);
+        }
+        s.dual = pl->m_gameState.m_isDualMode;
+        if (s.dual && pl->m_player2) {
+            auto pos = pl->m_player2->getPosition();
+            s.x2 = pos.x;
+            s.y2 = pos.y;
+            s.vy2 = static_cast<float>(pl->m_player2->m_yVelocity);
+        }
+        s.valid = true;
+        return s;
+    }
+
+    bool Analyzer::matches(PathSample const& a, PathSample const& b) const {
+        constexpr float eps = 0.01f;
+        if (!a.valid || !b.valid || a.dual != b.dual) return false;
+        if (std::fabs(a.x1 - b.x1) > eps || std::fabs(a.y1 - b.y1) > eps || std::fabs(a.vy1 - b.vy1) > eps) return false;
+        if (a.dual) {
+            if (std::fabs(a.x2 - b.x2) > eps || std::fabs(a.y2 - b.y2) > eps || std::fabs(a.vy2 - b.vy2) > eps) return false;
+        }
+        return true;
+    }
+
+    // x of the player at a point in time. A press at tick t (frac 0) happens right after
+    // tick t-1 ended, so time t maps to path[t-1].
+    float Analyzer::pathX(double time, bool p2) const {
+        if (m_path.empty()) return 0.f;
+        double base = std::floor(time);
+        double f = time - base;
+        auto idx = [&](int64_t i) -> PathSample const& {
+            i = std::clamp<int64_t>(i, 0, static_cast<int64_t>(m_path.size()) - 1);
+            return m_path[static_cast<size_t>(i)];
+        };
+        auto const& a = idx(static_cast<int64_t>(base) - 1);
+        auto const& b = idx(static_cast<int64_t>(base));
+        float xa = p2 && a.dual ? a.x2 : a.x1;
+        float xb = p2 && b.dual ? b.x2 : b.x1;
+        return static_cast<float>(xa + (xb - xa) * f);
+    }
+
+    size_t Analyzer::firstInputAfter(uint32_t tick) const {
+        auto it = std::upper_bound(m_inputs.begin(), m_inputs.end(), tick, [](uint32_t t, Input const& in) {
+            return t < in.tick;
+        });
+        return static_cast<size_t>(it - m_inputs.begin());
+    }
+
+    void Analyzer::applyInput(PlayLayer* pl, Input const& in) {
+        if (in.frac <= 1e-6f) injectButton(pl, in);
+        else g().split.pending.push_back(in);
+    }
+
+    void Analyzer::injectDue(PlayLayer* pl, uint32_t tick) {
+        size_t n = m_inputs.size();
+        while (m_cursor < n && m_inputs[m_cursor].tick < tick) m_cursor++;
+        while (m_cursor < n && m_inputs[m_cursor].tick == tick) {
+            if (static_cast<int>(m_cursor) != m_ovIdx) this->applyInput(pl, m_inputs[m_cursor]);
+            m_cursor++;
+        }
+        if (m_ovIdx >= 0 && m_ov.tick == tick) this->applyInput(pl, m_ov);
+    }
+
+    // ============================================================ start / stop
+
+    bool Analyzer::start(PlayLayer* pl, Recording const& rec, std::string& error) {
+        if (this->running()) {
+            error = "Already counting.";
+            return false;
+        }
+        if (!pl) {
+            error = "Not in a level.";
+            return false;
+        }
+        if (pl->m_isPracticeMode) {
+            error = "Leave practice mode first. The counter replays a normal-mode run.";
+            return false;
+        }
+        if (!rec.valid()) {
+            error = "No recorded run for this level yet. Play an attempt first (the further, the better), "
+                    "then count it.";
+            return false;
+        }
+
+        m_rec = rec;
+        m_inputs = rec.inputs;
+        std::stable_sort(m_inputs.begin(), m_inputs.end(), [](Input const& a, Input const& b) {
+            return a.tick < b.tick;
+        });
+        m_key = levelKey(pl);
+        g().attemptActive = false; // the paused attempt isn't a run anymore
+
+        m_preset = settingString("accuracy");
+        if (m_preset == "Fast") {
+            m_iterations = 3;
+            m_horizon = 120;
+        } else if (m_preset == "Absolute") {
+            m_iterations = 10;
+            m_horizon = 360;
+        } else {
+            m_preset = "Normal";
+            m_iterations = 6;
+            m_horizon = 180;
+        }
+        m_maxShift = static_cast<int>(std::clamp<int64_t>(settingInt("max-shift"), 1, 64));
+        m_cbfMaxWindow = static_cast<int>(std::clamp<int64_t>(settingInt("cbf-max-window"), 0, 64));
+        auto rewind = settingString("rewind-mode");
+        m_rewind = rewind == "Checkpoints Only" ? Rewind::Checkpoints
+            : rewind == "Full Replay" ? Rewind::Full : Rewind::Auto;
+        m_worldReliable = true;
+        m_fullReplays = 0;
+        auto speed = settingString("count-speed");
+        m_budgetMs = speed == "Smooth" ? 8.0 : speed == "Max" ? 60.0 : 22.0;
+
+        m_limit = rec.completed ? rec.endTick + 480 : rec.endTick + 2;
+        m_path.clear();
+        m_hashPath.clear();
+        m_targets.clear();
+        m_cur = 0;
+        m_set = {};
+        m_repairs = 0;
+        m_rollIdx = -1;
+        m_roll = {};
+        m_snap = {};
+        m_ovIdx = -1;
+        m_mode = Mode::Start;
+        log::info("Counting {} ({} inputs, end tick {}, preset {})", m_key, m_inputs.size(), rec.endTick, m_preset);
+        return true;
+    }
+
+    void Analyzer::saveStats(PlayLayer* pl) {
+        m_stats = {};
+        if (pl->m_level) {
+            m_stats.attempts = pl->m_level->m_attempts;
+            m_stats.jumps = pl->m_level->m_jumps;
+            m_stats.clicks = pl->m_level->m_clicks;
+            m_stats.attemptTime = pl->m_level->m_attemptTime;
+        }
+        m_stats.sessionAttempts = pl->m_attempts;
+        m_stats.valid = true;
+    }
+
+    void Analyzer::applySavedStats(PlayLayer* pl) {
+        if (!m_stats.valid || !pl) return;
+        if (pl->m_level) {
+            pl->m_level->m_attempts = m_stats.attempts;
+            pl->m_level->m_jumps = m_stats.jumps;
+            pl->m_level->m_clicks = m_stats.clicks;
+            pl->m_level->m_attemptTime = m_stats.attemptTime;
+        }
+        pl->m_attempts = m_stats.sessionAttempts;
+        m_stats.valid = false;
+    }
+
+    void Analyzer::mute() {
+        if (m_muted) return;
+        auto* fmod = FMODAudioEngine::sharedEngine();
+        if (!fmod) return;
+        m_stats.music = fmod->getBackgroundMusicVolume();
+        m_stats.sfx = fmod->getEffectsVolume();
+        fmod->setBackgroundMusicVolume(0.f);
+        fmod->setEffectsVolume(0.f);
+        m_muted = true;
+    }
+
+    void Analyzer::unmute() {
+        if (!m_muted) return;
+        if (auto* fmod = FMODAudioEngine::sharedEngine()) {
+            fmod->setBackgroundMusicVolume(m_stats.music);
+            fmod->setEffectsVolume(m_stats.sfx);
+        }
+        m_muted = false;
+    }
+
+    void Analyzer::teardown(PlayLayer* pl) {
+        m_roll = {};
+        m_snap = {};
+        m_ovIdx = -1;
+        g().split = {};
+        if (pl) pl->m_checkpointArray->removeAllObjects();
+        this->unmute();
+        m_mode = Mode::Idle;
+    }
+
+    void Analyzer::cancel(PlayLayer* pl, std::string const& why, bool levelClosing) {
+        if (!this->running()) return;
+        log::info("Counting stopped: {}", why);
+        this->teardown(pl);
+        if (levelClosing) {
+            this->applySavedStats(pl);
+        } else {
+            g().pendingReset = true;
+        }
+        Notification::create("Frame Perfect Counter: " + why, NotificationIcon::Warning)->show();
+    }
+
+    void Analyzer::finish(PlayLayer* pl) {
+        m_set.captureEnd = m_captureEnd;
+        m_set.completed = m_rec.completed;
+        m_set.preset = m_preset;
+        saveResults(m_key, m_set);
+
+        auto& G = g();
+        G.shown = m_set;
+        G.markersDirty = true;
+
+        int fp = m_set.framePerfects();
+        int cbf = m_set.cbfFramePerfects();
+        int desync = static_cast<int>(m_set.results.size()) - m_set.measured();
+        auto msg = fmt::format("Counted {} jumps: {} frame perfect{}, {} CBF frame perfect{}{}", m_set.results.size(), fp,
+            fp == 1 ? "" : "s", cbf, cbf == 1 ? "" : "s",
+            desync > 0 ? fmt::format(" ({} skipped)", desync) : std::string());
+        if (m_fullReplays > 0 && m_rewind != Rewind::Full) {
+            log::info("{} jumps were re-simulated from the start (moving objects didn't rewind exactly)", m_fullReplays);
+        }
+        log::info("{}", msg);
+
+        this->teardown(pl);
+        G.pendingReset = true;
+        Notification::create(msg, NotificationIcon::Success, 4.f)->show();
+    }
+
+    std::string Analyzer::progressText() const {
+        switch (m_mode) {
+            case Mode::Idle: return "";
+            case Mode::Start: return "Frame Perfect Counter: starting...";
+            case Mode::Capture: {
+                int pct = m_limit ? static_cast<int>(100.0 * g().tick / std::max<uint32_t>(1, m_rec.endTick)) : 0;
+                return fmt::format("Capturing the replay... {}%", std::min(pct, 100));
+            }
+            case Mode::Repair:
+                return fmt::format("Resyncing a click at tick {} (try {}/{})",
+                    m_repairIdx >= 0 ? m_inputs[static_cast<size_t>(m_repairIdx)].tick : 0, m_repairPos + 1,
+                    m_repairCands.size());
+            case Mode::Walk:
+            case Mode::Leg: {
+                size_t total = m_targets.size();
+                return fmt::format("Counting jump {}/{} ({}%)   FP {}   CBF FP {}{}", std::min(m_cur + 1, total), total,
+                    total ? static_cast<int>(100.0 * m_cur / total) : 100, m_set.framePerfects(), m_set.cbfFramePerfects(),
+                    m_mode == Mode::Leg && m_job.fullReplay ? "   (full replay)" : "");
+            }
+        }
+        return "";
+    }
+
+    // ============================================================ events
+
+    void Analyzer::onDeath(PlayLayer*) {
+        if (!m_died) {
+            m_died = true;
+            m_deathTick = g().tick;
+        }
+    }
+
+    void Analyzer::onLevelEnd(PlayLayer*) {
+        if (!m_ended) {
+            m_ended = true;
+            m_endTick = g().tick;
+        }
+    }
+
+    void Analyzer::onTickStart(PlayLayer* pl) {
+        uint32_t c = g().tick;
+        uint32_t t = c > 0 ? c - 1 : 0; // the tick whose end state we're looking at
+
+        switch (m_mode) {
+            case Mode::Capture: {
+                if (!m_died && t < m_limit + 2) {
+                    if (m_path.size() <= t) m_path.resize(static_cast<size_t>(t) + 1);
+                    if (m_hashPath.size() <= t) m_hashPath.resize(static_cast<size_t>(t) + 1, 0);
+                    m_path[t] = this->sample(pl);
+                    m_hashPath[t] = g().worldHash;
+                }
+                break;
+            }
+            case Mode::Leg: {
+                if (m_legDone) break;
+                if (m_ended && (!m_died || m_deathTick >= m_endTick)) {
+                    m_legDone = true; // made it to the end of the level
+                    m_legOk = true;
+                    break;
+                }
+                if (m_died) {
+                    m_legDone = true;
+                    m_legOk = false;
+                    break;
+                }
+                bool pathOk = t < m_path.size() && this->matches(this->sample(pl), m_path[t]);
+                bool worldOk = !m_worldReliable || g().worldHash == this->hashAt(t);
+                if (m_legStrict && t >= m_legFrom && t < m_convFrom && !(pathOk && worldOk)) {
+                    if (pathOk && m_job.fullReplay) {
+                        // Even a replay from the very start doesn't give the same fingerprint, so
+                        // something in this level isn't tick-exact. Stop trusting the fingerprint.
+                        m_worldReliable = false;
+                        log::warn("Moving-object fingerprint isn't stable in this level (tick {}); using the player path only", t);
+                    } else {
+                        // The unshifted replay must match the capture tick for tick: the player,
+                        // and (for moving objects) everything triggers did along the way.
+                        m_legDone = true;
+                        m_legOk = false;
+                        break;
+                    }
+                }
+                bool match = pathOk && (!m_worldReliable || g().worldHash == this->hashAt(t));
+                if (t >= m_convFrom) {
+                    if (match) {
+                        if (++m_conv >= 2) {
+                            m_legDone = true; // back on the recorded path: the rest plays out the same
+                            m_legOk = true;
+                            break;
+                        }
+                    } else {
+                        m_conv = 0;
+                    }
+                }
+                if (t >= m_legEnd) {
+                    m_legDone = true; // survived the whole horizon
+                    m_legOk = true;
+                }
+                break;
+            }
+            default: break;
+        }
+
+        if (m_mode == Mode::Capture || m_mode == Mode::Repair || m_mode == Mode::Walk || m_mode == Mode::Leg) {
+            this->injectDue(pl, c);
+        }
+    }
+
+    void Analyzer::afterSteps(PlayLayer*) {
+        if (m_mode == Mode::Leg && !m_legDone && (m_died || m_ended)) {
+            m_legDone = true;
+            m_legOk = m_ended && (!m_died || m_deathTick >= m_endTick);
+        }
+    }
+
+    // ============================================================ driver
+
+    static int clampSteps(int64_t v, int64_t hi) {
+        return static_cast<int>(std::clamp<int64_t>(v, 1, hi));
+    }
+
+    int Analyzer::prepare(PlayLayer* pl) {
+        auto& G = g();
+        switch (m_mode) {
+            case Mode::Idle: return -1;
+
+            case Mode::Start: {
+                this->saveStats(pl);
+                this->mute();
+                this->resetFromStart(pl);
+                m_ovIdx = -1;
+                m_path.assign(static_cast<size_t>(m_limit) + 2, PathSample{});
+                m_hashPath.assign(static_cast<size_t>(m_limit) + 2, 0);
+                m_mode = Mode::Capture;
+                return 0;
+            }
+
+            case Mode::Capture: {
+                if (m_ended && (!m_died || m_deathTick >= m_endTick)) {
+                    m_captureEnd = m_endTick;
+                    this->finishCapture(pl);
+                    return 0;
+                }
+                if (m_died) {
+                    this->onCaptureDeath(pl);
+                    return 0;
+                }
+                if (G.tick >= m_limit) {
+                    m_captureEnd = m_rec.completed ? G.tick : std::min<uint32_t>(G.tick, m_rec.endTick > 0 ? m_rec.endTick - 1 : 0);
+                    this->finishCapture(pl);
+                    return 0;
+                }
+                // keep a checkpoint right before every input, for the resync pass
+                size_t ni = this->firstInputAfter(G.tick);
+                int64_t until = static_cast<int64_t>(m_limit) - G.tick;
+                if (ni < m_inputs.size()) {
+                    uint32_t nt = m_inputs[ni].tick;
+                    if (G.tick + 1 == nt) {
+                        if (m_rollIdx != static_cast<int>(ni)) {
+                            m_roll = this->takeSnapshot(pl);
+                            m_rollIdx = static_cast<int>(ni);
+                        }
+                        return 1;
+                    }
+                    until = std::min<int64_t>(until, static_cast<int64_t>(nt) - 1 - G.tick);
+                }
+                return clampSteps(until, 32);
+            }
+
+            case Mode::Repair: {
+                if (m_died) {
+                    m_repairPos++;
+                    if (m_repairPos >= m_repairCands.size()) {
+                        auto tick = m_repairDeath;
+                        float pct = m_rec.endTick ? 100.f * tick / m_rec.endTick : 0.f;
+                        this->cancel(pl, fmt::format("the replay desynced at tick {} (~{:.0f}% of the run). "
+                            "Turn off bots / TPS bypass / physics mods and record again.", tick, pct), false);
+                        return -1;
+                    }
+                    this->startRepairLeg(pl);
+                    return 0;
+                }
+                if (G.tick >= m_legEnd) {
+                    // this timing gets past the death: keep it and carry on capturing
+                    auto& in = m_inputs[static_cast<size_t>(m_repairIdx)];
+                    log::info("Resynced input {} from {:.4f} to {:.4f}", m_repairIdx, in.time(), m_ov.time());
+                    in.tick = m_ov.tick;
+                    in.frac = m_ov.frac;
+                    m_repairs++;
+                    m_ovIdx = -1;
+                    this->restore(pl, m_roll);
+                    m_mode = Mode::Capture;
+                    return 0;
+                }
+                return clampSteps(static_cast<int64_t>(m_legEnd) - G.tick, 12);
+            }
+
+            case Mode::Walk: {
+                if (m_died) {
+                    // the plain replay should never die before the capture did
+                    for (size_t i = m_cur; i < m_targets.size(); i++) {
+                        Result r;
+                        r.tick = m_targets[i].T;
+                        r.frac = m_targets[i].frac;
+                        r.p2 = m_targets[i].p2;
+                        r.desync = true;
+                        m_set.results.push_back(r);
+                    }
+                    log::warn("Replay died while walking at tick {}", m_deathTick);
+                    this->finish(pl);
+                    return -1;
+                }
+                auto& tg = m_targets[m_cur];
+                if (G.tick + 1 >= tg.B) {
+                    if (G.tick + 1 > tg.B) {
+                        tg.B = G.tick + 1;
+                        tg.limitL = std::max<int64_t>(tg.limitL, tg.B);
+                    }
+                    if (tg.B > tg.T) {
+                        m_job = {};
+                        m_job.desync = true;
+                        m_job.stage = Job::Stage::Done;
+                        this->finalizeTarget();
+                        this->nextTarget(pl);
+                        return 0;
+                    }
+                    m_snap = this->takeSnapshot(pl);
+                    this->beginJob(pl);
+                    return 0;
+                }
+                return clampSteps(static_cast<int64_t>(tg.B) - 1 - G.tick, 64);
+            }
+
+            case Mode::Leg: {
+                if (m_legDone) {
+                    this->jobAdvance(pl, m_legOk);
+                    return 0;
+                }
+                // nothing can differ before either press: run that part in big batches
+                int64_t quiet = static_cast<int64_t>(std::min(m_targets[m_cur].T, m_ov.tick)) - 2;
+                if (static_cast<int64_t>(G.tick) < quiet) return clampSteps(quiet - G.tick, 64);
+                return clampSteps(static_cast<int64_t>(m_legEnd) + 1 - G.tick, 12);
+            }
+        }
+        return -1;
+    }
+
+    // ============================================================ capture
+
+    void Analyzer::onCaptureDeath(PlayLayer* pl) {
+        uint32_t d = m_deathTick;
+        if (!m_rec.completed && d + 1 >= m_rec.endTick) {
+            // the recorded attempt died here too: that's the end of the run
+            m_captureEnd = d > 0 ? d - 1 : 0;
+            this->finishCapture(pl);
+            return;
+        }
+        if (m_rollIdx < 0 || !m_roll.valid() || m_repairs >= 64) {
+            this->cancel(pl, fmt::format("the replay desynced at tick {}. Turn off bots / TPS bypass / physics mods "
+                "and record again.", d), false);
+            return;
+        }
+        m_repairDeath = d;
+        this->beginRepair(pl);
+    }
+
+    // The death is almost always caused by the newest input: try other sub-tick timings
+    // for it (this is also how Click Between Frames inputs get their real timing back).
+    void Analyzer::beginRepair(PlayLayer* pl) {
+        m_repairIdx = m_rollIdx;
+        auto const& in = m_inputs[static_cast<size_t>(m_repairIdx)];
+        uint32_t nextTick = UINT32_MAX;
+        for (size_t j = static_cast<size_t>(m_repairIdx) + 1; j < m_inputs.size(); j++) {
+            if (m_inputs[j].tick > in.tick) {
+                nextTick = m_inputs[j].tick;
+                break;
+            }
+        }
+        m_repairCands.clear();
+        static constexpr double fr[] = {0.5, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875, 0.0625, 0.9375, 0.0};
+        for (double f : fr) {
+            double t = in.tick + f;
+            if (std::fabs(t - in.time()) > 1e-6) m_repairCands.push_back(t);
+        }
+        if (in.tick + 1 <= nextTick) {
+            for (double f : {0.0, 0.5, 0.25, 0.75}) m_repairCands.push_back(in.tick + 1 + f);
+        }
+        m_repairPos = 0;
+        this->startRepairLeg(pl);
+    }
+
+    void Analyzer::startRepairLeg(PlayLayer* pl) {
+        this->restore(pl, m_roll);
+        double t = m_repairCands[m_repairPos];
+        m_ovIdx = m_repairIdx;
+        m_ov = m_inputs[static_cast<size_t>(m_repairIdx)];
+        m_ov.tick = static_cast<uint32_t>(std::floor(t));
+        m_ov.frac = static_cast<float>(t - std::floor(t));
+        uint32_t end = m_repairDeath + 30;
+        if (!m_rec.completed && m_rec.endTick > 2) end = std::min<uint32_t>(end, m_rec.endTick - 2);
+        m_legEnd = std::max<uint32_t>(end, m_repairDeath + 1);
+        m_mode = Mode::Repair;
+    }
+
+    void Analyzer::finishCapture(PlayLayer* pl) {
+        m_roll = {};
+        m_rollIdx = -1;
+        if (m_path.size() > static_cast<size_t>(m_captureEnd) + 2) m_path.resize(static_cast<size_t>(m_captureEnd) + 2);
+        if (m_hashPath.size() > static_cast<size_t>(m_captureEnd) + 2) m_hashPath.resize(static_cast<size_t>(m_captureEnd) + 2);
+        log::info("Capture done: end tick {}, {} resyncs", m_captureEnd, m_repairs);
+
+        // every jump press that has some run left after it
+        m_targets.clear();
+        uint32_t lastB = 1;
+        for (size_t i = 0; i < m_inputs.size(); i++) {
+            auto const& in = m_inputs[i];
+            if (in.button != 1 || !in.down || in.tick + 2 > m_captureEnd) continue;
+
+            uint32_t prevRel = 0;
+            for (size_t j = i; j-- > 0;) {
+                auto const& o = m_inputs[j];
+                if (o.button == in.button && o.p1 == in.p1 && !o.down) {
+                    prevRel = o.tick;
+                    break;
+                }
+            }
+            uint32_t nextRel = UINT32_MAX;
+            for (size_t j = i + 1; j < m_inputs.size(); j++) {
+                auto const& o = m_inputs[j];
+                if (o.button == in.button && o.p1 == in.p1 && !o.down) {
+                    nextRel = o.tick;
+                    break;
+                }
+            }
+
+            Target tg;
+            tg.idx = i;
+            tg.T = in.tick;
+            tg.frac = in.frac;
+            tg.P = in.time();
+            tg.p2 = !in.p1 && twoPlayerLevel(pl);
+            tg.limitL = std::max<int64_t>({static_cast<int64_t>(prevRel) + 1, static_cast<int64_t>(in.tick) - m_maxShift, 1});
+            tg.limitR = std::min<int64_t>({nextRel == UINT32_MAX ? INT64_MAX : static_cast<int64_t>(nextRel) - 1,
+                static_cast<int64_t>(in.tick) + m_maxShift, static_cast<int64_t>(m_captureEnd) - 1});
+            tg.limitLFree = tg.limitL;
+            if (m_rewind == Rewind::Full) {
+                tg.B = 1; // every test run starts from the top: no checkpoint limits
+            } else {
+                int64_t b = std::clamp<int64_t>(tg.limitL, 1, in.tick);
+                tg.B = std::max<uint32_t>(static_cast<uint32_t>(b), lastB);
+                tg.limitL = std::max<int64_t>(tg.limitL, tg.B);
+                lastB = tg.B;
+            }
+            m_targets.push_back(tg);
+        }
+
+        if (m_targets.empty()) {
+            this->finish(pl);
+            return;
+        }
+
+        // back to the start and walk to the first jump
+        this->resetFromStart(pl);
+        m_ovIdx = -1;
+        m_cur = 0;
+        if (m_rewind == Rewind::Full) {
+            this->beginJob(pl);
+            return;
+        }
+        m_mode = Mode::Walk;
+    }
+
+    // ============================================================ per-jump job
+
+    void Analyzer::beginJob(PlayLayer* pl) {
+        m_job = {};
+        m_job.stage = Job::Stage::Verify;
+        m_job.fullReplay = m_rewind == Rewind::Full;
+        if (m_job.fullReplay) m_fullReplays++;
+        this->startLeg(pl, m_targets[m_cur].P, true);
+    }
+
+    void Analyzer::startLeg(PlayLayer* pl, double time, bool strict) {
+        auto const& tg = m_targets[m_cur];
+        if (m_job.fullReplay) {
+            this->resetFromStart(pl);
+            m_legFrom = 0;
+        } else {
+            this->restore(pl, m_snap);
+            m_legFrom = m_snap.tick;
+        }
+        m_ovIdx = static_cast<int>(tg.idx);
+        m_ov = m_inputs[tg.idx];
+        m_ov.tick = static_cast<uint32_t>(std::floor(time));
+        m_ov.frac = static_cast<float>(time - std::floor(time));
+        m_legTime = time;
+        m_legStrict = strict;
+        uint32_t pressTick = std::max(tg.T, m_ov.tick);
+        m_convFrom = pressTick + 1;
+        m_legEnd = std::min<uint32_t>(m_captureEnd, pressTick + m_horizon);
+        m_conv = 0;
+        m_legDone = false;
+        m_legOk = false;
+        m_mode = Mode::Leg;
+    }
+
+    void Analyzer::jobAdvance(PlayLayer* pl, bool ok) {
+        using Stage = Job::Stage;
+        auto& tg = m_targets[m_cur];
+        auto& j = m_job;
+
+        // 1) take in the result of the leg that just ran
+        switch (j.stage) {
+            case Stage::Verify:
+                if (!ok && !j.fullReplay && m_rewind == Rewind::Auto) {
+                    // The checkpoint didn't bring the level back exactly (usually moving objects
+                    // mid-move): simulate this jump's test runs from the start of the level.
+                    log::info("Jump at tick {}: checkpoint rewind didn't match, using a full replay", tg.T);
+                    j.fullReplay = true;
+                    j.retryVerify = true;
+                    tg.limitL = tg.limitLFree;
+                    m_fullReplays++;
+                } else if (!ok) {
+                    j.desync = true;
+                    j.stage = Stage::Done;
+                } else {
+                    if (tg.frac <= 1e-6f) j.addSurvivor(tg.T);
+                    j.stage = Stage::ScanL;
+                    j.scan = tg.frac > 1e-6f ? static_cast<int64_t>(tg.T) : static_cast<int64_t>(tg.T) - 1;
+                }
+                break;
+            case Stage::ScanL:
+                if (ok) {
+                    j.addSurvivor(j.scan);
+                    j.scan--;
+                } else {
+                    j.hasFailL = true;
+                    j.failL = j.scan;
+                    j.stage = Stage::ScanR;
+                    j.scan = static_cast<int64_t>(tg.T) + 1;
+                }
+                break;
+            case Stage::ScanR:
+                if (ok) {
+                    j.addSurvivor(j.scan);
+                    j.scan++;
+                } else {
+                    j.hasFailR = true;
+                    j.failR = j.scan;
+                    j.stage = Stage::EdgeL;
+                    j.iter = -1; // not set up yet
+                }
+                break;
+            case Stage::EdgeL: {
+                double mid = (j.lo + j.hi) / 2.0;
+                if (ok) j.hi = mid;
+                else j.lo = mid;
+                j.iter++;
+                break;
+            }
+            case Stage::EdgeR: {
+                double mid = (j.lo + j.hi) / 2.0;
+                if (ok) j.lo = mid;
+                else j.hi = mid;
+                j.iter++;
+                break;
+            }
+            case Stage::Done: break;
+        }
+
+        // 2) pick the next leg, or finish the job
+        while (true) {
+            switch (j.stage) {
+                case Stage::Verify:
+                    if (j.retryVerify) {
+                        j.retryVerify = false;
+                        this->startLeg(pl, tg.P, true);
+                    }
+                    return;
+                case Stage::ScanL:
+                    if (j.scan < tg.limitL) {
+                        j.clampL = true;
+                        j.stage = Stage::ScanR;
+                        j.scan = static_cast<int64_t>(tg.T) + 1;
+                        continue;
+                    }
+                    this->startLeg(pl, static_cast<double>(j.scan), false);
+                    return;
+                case Stage::ScanR:
+                    if (j.scan > tg.limitR) {
+                        j.clampR = true;
+                        j.stage = Stage::EdgeL;
+                        j.iter = -1;
+                        continue;
+                    }
+                    this->startLeg(pl, static_cast<double>(j.scan), false);
+                    return;
+                case Stage::EdgeL: {
+                    if (j.iter < 0) {
+                        int window = j.has ? static_cast<int>(j.high - j.low + 1) : 0;
+                        bool want = m_iterations > 0 && window <= m_cbfMaxWindow && !j.clampL && !j.clampR && j.hasFailL &&
+                            j.hasFailR;
+                        if (!want) {
+                            j.stage = Stage::Done;
+                            continue;
+                        }
+                        j.lo = static_cast<double>(j.failL);
+                        j.hi = j.has ? std::min<double>(tg.P, static_cast<double>(j.low)) : tg.P;
+                        j.iter = 0;
+                    }
+                    if (j.iter >= m_iterations) {
+                        j.edgeL = (j.lo + j.hi) / 2.0;
+                        j.stage = Stage::EdgeR;
+                        j.lo = j.has ? std::max<double>(tg.P, static_cast<double>(j.high)) : tg.P;
+                        j.hi = static_cast<double>(j.failR);
+                        j.iter = 0;
+                        continue;
+                    }
+                    this->startLeg(pl, (j.lo + j.hi) / 2.0, false);
+                    return;
+                }
+                case Stage::EdgeR:
+                    if (j.iter >= m_iterations) {
+                        j.edgeR = (j.lo + j.hi) / 2.0;
+                        j.edgesDone = true;
+                        j.stage = Stage::Done;
+                        continue;
+                    }
+                    this->startLeg(pl, (j.lo + j.hi) / 2.0, false);
+                    return;
+                case Stage::Done:
+                    this->finalizeTarget();
+                    this->nextTarget(pl);
+                    return;
+            }
+        }
+    }
+
+    void Analyzer::finalizeTarget() {
+        auto const& tg = m_targets[m_cur];
+        auto const& j = m_job;
+        Result r;
+        r.tick = tg.T;
+        r.frac = tg.frac;
+        r.p2 = tg.p2;
+        r.desync = j.desync;
+        if (!j.desync) {
+            r.window = j.has ? static_cast<int>(j.high - j.low + 1) : 0;
+            r.earlier = j.has ? static_cast<int>(std::max<int64_t>(0, static_cast<int64_t>(tg.T) - j.low)) : 0;
+            r.later = j.has ? static_cast<int>(std::max<int64_t>(0, j.high - static_cast<int64_t>(tg.T))) : 0;
+            r.clampL = j.clampL;
+            r.clampR = j.clampR;
+            r.cbf = j.edgesDone;
+            if (j.edgesDone) r.cbfWidth = static_cast<float>(std::max(0.0, j.edgeR - j.edgeL));
+        }
+
+        r.x = this->pathX(tg.P, tg.p2);
+        size_t at = static_cast<size_t>(std::clamp<int64_t>(static_cast<int64_t>(tg.T) - 1, 0,
+            m_path.empty() ? 0 : static_cast<int64_t>(m_path.size()) - 1));
+        if (!m_path.empty()) r.y = tg.p2 && m_path[at].dual ? m_path[at].y2 : m_path[at].y1;
+        if (r.cbf) {
+            r.xL = this->pathX(j.edgeL, tg.p2);
+            r.xR = this->pathX(j.edgeR, tg.p2);
+        } else if (j.has) {
+            r.xL = this->pathX(static_cast<double>(j.low) - 0.5, tg.p2);
+            r.xR = this->pathX(static_cast<double>(j.high) + 0.5, tg.p2);
+        } else {
+            r.xL = r.xR = r.x;
+        }
+        m_set.results.push_back(r);
+    }
+
+    void Analyzer::nextTarget(PlayLayer* pl) {
+        while (true) {
+            m_cur++;
+            if (m_cur >= m_targets.size()) {
+                this->finish(pl);
+                return;
+            }
+            auto& tg = m_targets[m_cur];
+            if (m_rewind == Rewind::Full) {
+                this->beginJob(pl);
+                return;
+            }
+            if (m_snap.valid() && tg.B <= m_snap.tick + 1) {
+                // same checkpoint still works for this jump
+                tg.B = m_snap.tick + 1;
+                tg.limitL = std::max<int64_t>(tg.limitL, tg.B);
+                if (tg.B > tg.T) {
+                    m_job = {};
+                    m_job.desync = true;
+                    this->finalizeTarget();
+                    continue;
+                }
+                this->beginJob(pl);
+                return;
+            }
+            // replay forward from the last checkpoint to this jump's boundary
+            if (m_snap.valid()) this->restore(pl, m_snap);
+            m_ovIdx = -1;
+            m_mode = Mode::Walk;
+            return;
+        }
+    }
+}

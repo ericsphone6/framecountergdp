@@ -1,0 +1,142 @@
+#pragma once
+
+// Frame Perfect Counter by solargd
+// An auto frame-window counter in the style of Antic's Counter: it records your run,
+// replays it in the real game engine, and moves every jump earlier and later (in whole
+// ticks and in sub-tick CBF steps) until the run stops surviving.
+
+#include <Geode/Geode.hpp>
+
+// This mod is written against GD 2.2091 (Geode 6). A build for any other GD version
+// would load the wrong game addresses, so stop here with a clear message instead.
+#if GEODE_COMP_GD_VERSION != 22091
+#error "Frame Perfect Counter targets GD 2.2091: set \"geode\": \"6.1.0\" and every \"gd\" entry to \"2.2091\" in mod.json"
+#endif
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+using namespace geode::prelude;
+
+namespace fpc {
+
+    // One handleButton call, timed by physics step.
+    // tick: the step it lands on (1 = first step of the attempt)
+    // frac: 0 = at the start of that step, (0, 1) = inside the step (Click Between Frames)
+    struct Input {
+        uint32_t tick = 0;
+        float frac = 0.f;
+        bool down = true;
+        int button = 1; // 1 = jump, 2 = left, 3 = right
+        bool p1 = true; // isPlayer1 argument of handleButton
+
+        double time() const { return static_cast<double>(tick) + frac; }
+    };
+
+    struct Recording {
+        std::vector<Input> inputs;
+        uint32_t endTick = 0;   // death tick, or the tick the end animation started
+        bool completed = false; // reached the end of the level
+        bool valid() const { return !inputs.empty() && endTick > 0; }
+    };
+
+    // The measured window of one jump press.
+    struct Result {
+        uint32_t tick = 0;
+        float frac = 0.f;
+        bool p2 = false;
+        int window = 0;      // tick-aligned positions that survive (frames at 240 TPS)
+        int earlier = 0;     // surviving ticks before the recorded one
+        int later = 0;       // surviving ticks after it
+        bool clampL = false; // left side hit a limit (previous release / max shift)
+        bool clampR = false; // right side hit a limit (its own release / max shift)
+        bool cbf = false;    // sub-tick edges were measured
+        float cbfWidth = 0.f; // continuous window in frames (1.0 = one 240 TPS tick)
+        bool desync = false;  // the unshifted replay didn't match the recording here
+        float x = 0.f, y = 0.f;   // where the click happened (object-layer space)
+        float xL = 0.f, xR = 0.f; // band edges
+
+        bool measured() const { return !desync; }
+        // Only one 240 TPS tick works (0 = only works with CBF)
+        bool isFramePerfect() const { return !desync && window <= 1 && !clampL && !clampR; }
+        // Still tighter than one tick even with Click Between Frames
+        bool isCbfFramePerfect() const { return !desync && cbf && cbfWidth < 1.f; }
+    };
+
+    struct ResultSet {
+        std::vector<Result> results;
+        uint32_t captureEnd = 0;
+        bool completed = false;
+        std::string preset;
+
+        int framePerfects() const;
+        int cbfFramePerfects() const;
+        int measured() const;
+    };
+
+    // Pending sub-tick input, executed inside PlayerObject::update the way CBF does it.
+    struct SplitState {
+        std::vector<Input> pending;
+        bool mid = false;     // inside our own split (pass straight through)
+        bool p2Done = false;  // player 2 was already stepped this tick
+        bool rot1 = false, rot2 = false;
+        float rotDt1 = 0.f, rotDt2 = 0.f;
+        cocos2d::CCPoint start1, start2;
+    };
+
+    struct Globals {
+        uint32_t tick = 0;            // full physics steps since the attempt started
+        bool inProcessCommands = false;
+        bool halfTick = false;
+        bool inStep = false;          // between processCommands and the end-of-step rotation
+        bool injecting = false;       // handleButton call made by the counter
+        bool restoring = false;       // our own checkpoint restore is running resetLevel
+        bool pendingReset = false;    // reset the level on the next unpaused frame
+        SplitState split;
+
+        // moving objects: a running fingerprint of everything that moves or changes the
+        // level (group spawns/toggles, move triggers, orbs, touch/event/item triggers)
+        uint64_t worldHash = 0;
+        bool worldMuted = false; // GD's own reset/restore work isn't part of the run
+
+        // recorder
+        Recording attempt;
+        bool attemptActive = false;
+        bool attemptEnded = false;
+
+        // results shown for the current level
+        ResultSet shown;
+        bool markersDirty = true;
+    };
+
+    Globals& g();
+
+    // ---- settings ----
+    bool settingBool(char const* key);
+    int64_t settingInt(char const* key);
+    std::string settingString(char const* key);
+
+    // ---- storage (Geode saved values, per level) ----
+    std::string levelKey(PlayLayer* pl);
+    bool loadRecording(std::string const& key, Recording& out);
+    void saveRecording(std::string const& key, Recording const& rec);
+    bool loadResults(std::string const& key, ResultSet& out);
+    void saveResults(std::string const& key, ResultSet const& set);
+
+    // ---- recorder ----
+    void recorderBeginAttempt(PlayLayer* pl);
+    void recorderInput(bool down, int button, bool isPlayer1);
+    void recorderEndAttempt(PlayLayer* pl, bool completed);
+
+    // ---- moving objects ----
+    void worldEvent(GJBaseGameLayer* layer, uint32_t kind, int64_t a, int64_t b);
+
+    // ---- helpers ----
+    bool isMainLayer(GJBaseGameLayer* layer);
+    void injectButton(PlayLayer* pl, Input const& in);
+    void resetCollisionLog(PlayerObject* p);
+    void markersRebuild(PlayLayer* pl);
+    void overlayAttach(PlayLayer* pl);
+    void overlayDetach();
+}
