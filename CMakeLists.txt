@@ -12,6 +12,13 @@ project(FramePerfectCounter VERSION 1.2.1)
 
 # Add all source files inside src (recursively)
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
+# No src folder? Use the .cpp files at the top of the repo instead
+if (NOT SOURCES)
+    file(GLOB SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
+endif()
+if (NOT SOURCES)
+    message(FATAL_ERROR "No .cpp files found: put Hooks.cpp, Analyzer.cpp, Overlay.cpp and Shared.cpp in a src folder")
+endif()
 
 # Set up the mod binary
 add_library(${PROJECT_NAME} SHARED ${SOURCES})
