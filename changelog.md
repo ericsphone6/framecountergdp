@@ -1,3 +1,6 @@
+# 1.6.1
+- Render: fix videos playing in slow motion. Frames now follow the game's physics clock (frame k = k/fps seconds into the level), and only the game's own scheduler captures frames
+
 # 1.6.0
 - Macro auto-detection: when a level without a saved run opens, the mod searches your bots' folders (every mod's save and config folder, so xdBot, Eclipse, GDMegaOverlay, Mega Hack, GDH and others, plus GD's replays/macros folders and this mod's macros folder) and loads the newest macro recorded on that level (matched by level ID, then level name)
 - Find Macros: list every macro found for the open level and pick one

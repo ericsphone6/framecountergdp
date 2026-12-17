@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
@@ -375,6 +376,7 @@ namespace fpc::render {
         int width = 0, height = 0, fps = 60;
         uint64_t frames = 0;
         int64_t songStartFrame = -1;
+        int64_t replayFrames = 0; // frames captured since the replay started
         int64_t tail = -1; // frames left to record after the replay ended
         bool sawReplay = false;
         std::vector<std::pair<uint64_t, int>> sounds;
@@ -564,10 +566,11 @@ namespace fpc::render {
 
     // ============================================================ frames
 
-    static void capture() {
+    // Draws the current frame once and sends it to ffmpeg `copies` times
+    static void capture(int copies) {
         auto& s = st();
         auto* scene = CCDirector::get()->getRunningScene();
-        if (!scene || !s.rt || !s.enc) return;
+        if (!scene || !s.rt || !s.enc || copies <= 0) return;
         std::vector<uint8_t> pixels(static_cast<size_t>(s.width) * static_cast<size_t>(s.height) * 4);
         s.rt->beginWithClear(0.f, 0.f, 0.f, 1.f);
         scene->visit();
@@ -579,9 +582,13 @@ namespace fpc::render {
         {
             std::unique_lock lock(e->mutex);
             // a few frames in flight at most: the game waits for the encoder instead of filling memory
-            e->cv.wait(lock, [e] { return e->queue.size() < 4 || e->failed; });
-            if (e->failed) return;
-            e->queue.push_back(std::move(pixels));
+            for (int i = 0; i < copies; i++) {
+                e->cv.wait(lock, [e] { return e->queue.size() < 4 || e->failed; });
+                if (e->failed) return;
+                if (i + 1 < copies) e->queue.push_back(pixels);
+                else e->queue.push_back(std::move(pixels));
+                e->cv.notify_all();
+            }
         }
         e->cv.notify_all();
     }
@@ -598,12 +605,26 @@ namespace fpc::render {
             return;
         }
 
-        capture();
-        s.frames++;
-
         auto& pb = Playback::get();
+        if (pb.active() && s.songStartFrame < 0) {
+            s.songStartFrame = static_cast<int64_t>(s.frames); // this frame is where the level (and its song) starts
+            s.replayFrames = 0;
+        }
+
+        // While the replay plays, frames follow the game's own physics clock (240 ticks a
+        // second): frame k shows the level k/fps seconds in, however many updates that took.
+        // Before it (intro) and after it (end of the level), one frame per update.
+        bool locked = pb.active() && !pb.finished() && !pb.died() && !pb.resetting();
+        int copies = 1;
+        if (locked) {
+            auto want = static_cast<int64_t>(std::floor(static_cast<double>(g().tick) * s.fps / 240.0));
+            copies = static_cast<int>(std::clamp<int64_t>(want - s.replayFrames, 0, 16));
+        }
+        capture(copies);
+        s.frames += static_cast<uint64_t>(copies);
+        if (pb.active()) s.replayFrames += copies;
+
         if (pb.active()) {
-            if (s.songStartFrame < 0) s.songStartFrame = static_cast<int64_t>(s.frames) - 1;
             s.sawReplay = true;
             if (s.tail < 0 && (pb.finished() || pb.died())) {
                 s.tail = static_cast<int64_t>((pb.finished() ? 3.0f : 1.2f) * static_cast<float>(s.fps));
@@ -622,6 +643,7 @@ namespace fpc::render {
         std::string ffmpeg, video, final, log, song, bell, ding;
         float songOffset = 0.f;
         int64_t songStartFrame = -1;
+        int64_t replayFrames = 0; // frames captured since the replay started
         uint64_t frames = 0;
         int fps = 60;
         std::vector<std::pair<uint64_t, int>> sounds;
@@ -719,7 +741,8 @@ namespace fpc::render {
 
         if (!why.empty()) Notification::create("Frame Perfect Counter: render stopped, " + why, NotificationIcon::Info)->show();
         Notification::create("Frame Perfect Counter: finishing the video...", NotificationIcon::Loading)->show();
-        log::info("Render stopped after {} frames{}{}", job.frames, why.empty() ? "" : ": ", why);
+        log::info("Render stopped after {} frames ({} during the replay, replay at tick {} = {:.2f}s){}{}", job.frames,
+            s.replayFrames, g().tick, g().tick / 240.0, why.empty() ? "" : ": ", why);
 
         // finishing can take a while: do it off the game thread
         std::thread([enc, job = std::move(job)] {
@@ -752,7 +775,8 @@ namespace fpc::render {
 // fixed time step while rendering, and one captured frame per step
 class $modify(FPCRenderScheduler, cocos2d::CCScheduler) {
     void update(float dt) {
-        if (!fpc::render::active()) {
+        // only the game's own scheduler: one captured frame per game frame
+        if (!fpc::render::active() || this != CCDirector::get()->getScheduler()) {
             CCScheduler::update(dt);
             return;
         }
