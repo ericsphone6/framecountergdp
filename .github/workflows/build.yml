@@ -13,13 +13,13 @@ jobs:
       matrix:
         config:
         - name: macOS
-          os: macos-latest
+          os: macos-15
 
         - name: Windows
           os: windows-latest
 
         - name: iOS
-          os: macos-latest
+          os: macos-15
           target: iOS
 
         - name: Android32

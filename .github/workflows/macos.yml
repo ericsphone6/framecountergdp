@@ -9,7 +9,7 @@ on:
       runner:
         description: "macOS machine to build on (try another one if the build waits a long time)"
         type: choice
-        default: macos-latest
+        default: macos-15
         options:
           - macos-latest
           - macos-15
@@ -18,7 +18,7 @@ on:
 jobs:
   build:
     name: macOS
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
 
     steps:
       - uses: actions/checkout@v7
