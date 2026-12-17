@@ -1,3 +1,10 @@
+# 1.7.0
+- Render editing (mod settings > Render Editing):
+  - Video Ends: Cut at the End (default, no end animation or Level Complete), Show End Animation, or Show Level Complete
+  - Extra Seconds at the End
+  - Fade In / Fade Out (picture from/to black, sound from/to silence)
+  - Intro Card in Video on/off
+
 # 1.6.1
 - Render: fix videos playing in slow motion. Frames now follow the game's physics clock (frame k = k/fps seconds into the level), and only the game's own scheduler captures frames
 

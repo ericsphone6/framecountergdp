@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.6.1",
+	"version": "v1.7.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -292,6 +292,51 @@
 		"render-audio": {
 			"name": "Song and Sounds",
 			"description": "Mix the level's song and the bell/ding sounds into the video. Song triggers and level sound effects aren't included.",
+			"type": "bool",
+			"default": true
+		},
+		"render-edit-title": {
+			"name": "Render Editing",
+			"type": "title"
+		},
+		"render-ending": {
+			"name": "Video Ends",
+			"description": "Cut at the End: stop the moment the player reaches the end of the level (no end animation, no Level Complete). Show End Animation: keep the player flying into the end, stop before Level Complete shows. Show Level Complete: keep 3 seconds of the completion too.",
+			"type": "string",
+			"one-of": [
+				"Cut at the End",
+				"Show End Animation",
+				"Show Level Complete"
+			],
+			"default": "Cut at the End"
+		},
+		"render-end-hold": {
+			"name": "Extra Seconds at the End",
+			"description": "Keep recording this long after the point chosen in Video Ends (or after a death).",
+			"type": "float",
+			"default": 0.0,
+			"min": 0.0,
+			"max": 10.0
+		},
+		"render-fade-in": {
+			"name": "Fade In (seconds)",
+			"description": "Fade the picture in from black and the sound in from silence at the start. 0 = off.",
+			"type": "float",
+			"default": 0.5,
+			"min": 0.0,
+			"max": 5.0
+		},
+		"render-fade-out": {
+			"name": "Fade Out (seconds)",
+			"description": "Fade the picture to black and the sound to silence at the end. 0 = off.",
+			"type": "float",
+			"default": 1.0,
+			"min": 0.0,
+			"max": 5.0
+		},
+		"render-include-intro": {
+			"name": "Intro Card in Video",
+			"description": "Record the intro card (level name and raw precision) at the start of the video. It still shows in game while the replay gets ready.",
 			"type": "bool",
 			"default": true
 		},

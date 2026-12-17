@@ -381,6 +381,13 @@ namespace fpc::render {
         bool sawReplay = false;
         std::vector<std::pair<uint64_t, int>> sounds;
 
+        // editing
+        int ending = 0;        // 0 = cut when the end is reached, 1 = keep the end animation, 2 = keep Level Complete
+        int64_t holdFrames = 0; // extra frames after the ending point
+        bool includeIntro = true;
+        float fadeIn = 0.f, fadeOut = 0.f;
+        int crf = 18;
+
         std::string ffmpegPath, videoPath, finalPath, logPath;
         std::string songPath, bellPath, dingPath;
         float songOffset = 0.f;
@@ -494,6 +501,15 @@ namespace fpc::render {
         s.fps = static_cast<int>(std::clamp<int64_t>(settingInt("render-fps"), 15, 240));
         int crf = static_cast<int>(std::clamp<int64_t>(settingInt("render-quality"), 0, 51));
         s.audio = settingBool("render-audio");
+        auto ending = settingString("render-ending");
+        s.ending = ending == "Show Level Complete" ? 2 : ending == "Show End Animation" ? 1 : 0;
+        s.holdFrames = static_cast<int64_t>(std::clamp(settingFloat("render-end-hold"), 0.0, 30.0) * s.fps);
+        s.includeIntro = settingBool("render-include-intro");
+        s.fadeIn = static_cast<float>(std::clamp(settingFloat("render-fade-in"), 0.0, 10.0));
+        s.fadeOut = static_cast<float>(std::clamp(settingFloat("render-fade-out"), 0.0, 10.0));
+        s.crf = crf;
+        // fades are added in a second encode: record the first one a bit sharper so it doesn't lose quality
+        if (s.fadeIn > 0.f || s.fadeOut > 0.f) crf = std::max(crf - 6, 0);
 
         auto dir = rendersDir();
         (void)file::createDirectoryAll(dir);
@@ -606,15 +622,41 @@ namespace fpc::render {
         }
 
         auto& pb = Playback::get();
+        auto* pl = PlayLayer::get();
+        if (!s.includeIntro && !pb.active() && !s.sawReplay) return; // leave the intro out of the video
         if (pb.active() && s.songStartFrame < 0) {
             s.songStartFrame = static_cast<int64_t>(s.frames); // this frame is where the level (and its song) starts
             s.replayFrames = 0;
         }
 
+        bool atEnd = pl->m_levelEndAnimationStarted || pl->m_hasCompletedLevel;
+
+        // where the video ends (decided before this frame is drawn, so a cut leaves it out)
+        if (pb.active()) {
+            s.sawReplay = true;
+            if (s.tail < 0) {
+                if (s.ending == 0 && (atEnd || pb.finished())) {
+                    s.tail = s.holdFrames; // as soon as the player reaches the end
+                } else if (s.ending == 1 && pb.finished()) {
+                    s.tail = s.holdFrames; // after the end animation, before Level Complete shows
+                } else if (s.ending == 2 && pb.finished()) {
+                    s.tail = static_cast<int64_t>(3.0f * static_cast<float>(s.fps)) + s.holdFrames;
+                } else if (pb.died()) {
+                    s.tail = static_cast<int64_t>(1.2f * static_cast<float>(s.fps)) + s.holdFrames;
+                }
+            }
+        } else if (!pb.pending() && s.tail < 0) {
+            s.tail = 0; // the replay stopped (or never started)
+        }
+        if (s.tail == 0) {
+            stop("");
+            return;
+        }
+
         // While the replay plays, frames follow the game's own physics clock (240 ticks a
         // second): frame k shows the level k/fps seconds in, however many updates that took.
         // Before it (intro) and after it (end of the level), one frame per update.
-        bool locked = pb.active() && !pb.finished() && !pb.died() && !pb.resetting();
+        bool locked = pb.active() && !pb.finished() && !pb.died() && !pb.resetting() && !atEnd;
         int copies = 1;
         if (locked) {
             auto want = static_cast<int64_t>(std::floor(static_cast<double>(g().tick) * s.fps / 240.0));
@@ -623,16 +665,7 @@ namespace fpc::render {
         capture(copies);
         s.frames += static_cast<uint64_t>(copies);
         if (pb.active()) s.replayFrames += copies;
-
-        if (pb.active()) {
-            s.sawReplay = true;
-            if (s.tail < 0 && (pb.finished() || pb.died())) {
-                s.tail = static_cast<int64_t>((pb.finished() ? 3.0f : 1.2f) * static_cast<float>(s.fps));
-            }
-        } else if (!pb.pending()) {
-            if (s.tail < 0) s.tail = 0; // the replay stopped (or never started)
-        }
-        if (s.tail >= 0 && s.tail-- <= 0) stop("");
+        if (s.tail > 0) s.tail = std::max<int64_t>(s.tail - copies, 0);
 
         if (s.frames > static_cast<uint64_t>(s.fps) * 60 * 60) stop("the video reached one hour");
     }
@@ -646,10 +679,12 @@ namespace fpc::render {
         int64_t replayFrames = 0; // frames captured since the replay started
         uint64_t frames = 0;
         int fps = 60;
+        int crf = 18;
+        float fadeIn = 0.f, fadeOut = 0.f;
         std::vector<std::pair<uint64_t, int>> sounds;
     };
 
-    static std::string muxAudio(MuxJob const& job) {
+    static std::string finishVideo(MuxJob const& job) {
         auto ms = [&job](uint64_t frame) {
             return static_cast<long long>(frame * 1000 / static_cast<uint64_t>(std::max(job.fps, 1)));
         };
@@ -690,17 +725,47 @@ namespace fpc::render {
             input++;
         }
 
-        if (mixIn.empty()) {
+        double seconds = static_cast<double>(job.frames) / std::max(job.fps, 1);
+        double fadeIn = std::min<double>(job.fadeIn, seconds / 2.0);
+        double fadeOut = std::min<double>(job.fadeOut, seconds / 2.0);
+        bool fades = fadeIn > 0.001 || fadeOut > 0.001;
+
+        if (mixIn.empty() && !fades) {
             moveFile(job.video, job.final);
             return "";
         }
-        for (auto const& in : mixIn) graph += in;
-        if (mixIn.size() > 1) graph += fmt::format("amix=inputs={}:normalize=0:dropout_transition=0,", mixIn.size());
-        graph += "alimiter=limit=0.95[a]";
 
-        double seconds = static_cast<double>(job.frames) / std::max(job.fps, 1);
-        args.insert(args.end(), {"-filter_complex", graph, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac",
-                                 "-b:a", "192k", "-t", fmt::format("{:.3f}", seconds), "-movflags", "+faststart", job.final});
+        // video: fade from / to black
+        if (fades) {
+            graph += "[0:v]";
+            std::string chain;
+            if (fadeIn > 0.001) chain += fmt::format("fade=t=in:st=0:d={:.3f}", fadeIn);
+            if (fadeOut > 0.001) {
+                if (!chain.empty()) chain += ",";
+                chain += fmt::format("fade=t=out:st={:.3f}:d={:.3f}", seconds - fadeOut, fadeOut);
+            }
+            graph += chain + "[v];";
+        }
+        // audio: mix, then fade with the picture
+        if (!mixIn.empty()) {
+            for (auto const& in : mixIn) graph += in;
+            if (mixIn.size() > 1) graph += fmt::format("amix=inputs={}:normalize=0:dropout_transition=0,", mixIn.size());
+            graph += "alimiter=limit=0.95";
+            if (fadeIn > 0.001) graph += fmt::format(",afade=t=in:st=0:d={:.3f}", fadeIn);
+            if (fadeOut > 0.001) graph += fmt::format(",afade=t=out:st={:.3f}:d={:.3f}", seconds - fadeOut, fadeOut);
+            graph += "[a]";
+        } else if (!graph.empty() && graph.back() == ';') {
+            graph.pop_back();
+        }
+
+        args.insert(args.end(), {"-filter_complex", graph, "-map", fades ? "[v]" : "0:v"});
+        if (fades) {
+            args.insert(args.end(), {"-c:v", "libx264", "-preset", "veryfast", "-crf", std::to_string(job.crf), "-pix_fmt", "yuv420p"});
+        } else {
+            args.insert(args.end(), {"-c:v", "copy"});
+        }
+        if (!mixIn.empty()) args.insert(args.end(), {"-map", "[a]", "-c:a", "aac", "-b:a", "192k"});
+        args.insert(args.end(), {"-t", fmt::format("{:.3f}", seconds), "-movflags", "+faststart", job.final});
         Process mux;
         std::string error;
         int code = mux.start(args, job.log, false, error) ? mux.wait() : -1;
@@ -709,7 +774,7 @@ namespace fpc::render {
             return "";
         }
         moveFile(job.video, job.final);
-        return error.empty() ? "the audio couldn't be added (see ffmpeg-log.txt)" : error;
+        return error.empty() ? "the fades / audio couldn't be added (see ffmpeg-log.txt)" : error;
     }
 
     void stop(std::string const& why) {
@@ -736,6 +801,9 @@ namespace fpc::render {
         job.songStartFrame = s.songStartFrame;
         job.frames = s.frames;
         job.fps = s.fps;
+        job.crf = s.crf;
+        job.fadeIn = s.fadeIn;
+        job.fadeOut = s.fadeOut;
         if (s.audio) job.sounds = std::move(s.sounds);
         s.sounds.clear();
 
@@ -757,8 +825,8 @@ namespace fpc::render {
             std::string message;
             bool ok = code == 0 && fileExists(job.video);
             if (ok) {
-                std::string audioNote = muxAudio(job);
-                message = audioNote.empty() ? "video saved" : "video saved without audio: " + audioNote;
+                std::string audioNote = finishVideo(job);
+                message = audioNote.empty() ? "video saved" : "video saved, but " + audioNote;
             } else {
                 message = fmt::format("ffmpeg failed (exit code {}), see ffmpeg-log.txt in the renders folder", code);
             }
