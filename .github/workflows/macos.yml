@@ -1,0 +1,34 @@
+name: Build Geode Mod (macOS only)
+
+# Builds just the macOS version (Intel + Apple Silicon in one file).
+# Start it from the Actions tab: "Build Geode Mod (macOS only)" -> Run workflow.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: macOS
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the mod
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          combine: true
+
+  package:
+    name: Package build
+    runs-on: ubuntu-latest
+    needs: ['build']
+
+    steps:
+      - uses: geode-sdk/build-geode-mod/combine@main
+        id: build
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Build Output (macOS)
+          path: ${{ steps.build.outputs.build-output }}
