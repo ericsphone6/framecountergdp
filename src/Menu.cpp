@@ -10,6 +10,7 @@
 #include <Geode/ui/Popup.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace fpc {
@@ -35,6 +36,149 @@ namespace fpc {
         } else if (auto* pl = PlayLayer::get(); pl && pl->m_isPaused) {
             pl->resume();
         }
+    }
+
+    // ============================================================ replay intro
+    // Shown over the paused level before a replay starts: the level name, the
+    // "precision is not difficulty" note and the run's raw precision. Click, tap or
+    // press Esc to skip. When it ends the level resumes and the replay starts while
+    // the card fades away.
+
+    class IntroCard : public CCLayerColor {
+    public:
+        static IntroCard* create(PlayLayer* pl) {
+            auto* ret = new IntroCard();
+            if (ret->initCard(pl)) {
+                ret->autorelease();
+                return ret;
+            }
+            delete ret;
+            return nullptr;
+        }
+
+        bool initCard(PlayLayer* pl) {
+            if (!CCLayerColor::initWithColor({0, 0, 0, 255})) return false;
+            this->setID("intro"_spr);
+            auto win = CCDirector::get()->getWinSize();
+            m_duration = static_cast<float>(std::clamp(settingFloat("intro-seconds"), 1.0, 15.0));
+
+            std::string name = pl && pl->m_level ? std::string(pl->m_level->m_levelName) : std::string();
+            if (name.empty()) name = "Unnamed Level";
+            m_name = CCLabelBMFont::create(name.c_str(), "bigFont.fnt");
+            m_name->setAnchorPoint({0.f, 0.5f});
+            m_name->setColor({200, 200, 200});
+            m_name->setScale(1.1f);
+            float maxW = win.width * 0.86f;
+            if (m_name->getScaledContentSize().width > maxW) {
+                m_name->setScale(1.1f * maxW / m_name->getScaledContentSize().width);
+            }
+            m_name->setPosition({win.width * 0.06f, win.height * 0.56f});
+            this->addChild(m_name);
+
+            m_note = CCLabelBMFont::create("(Precision is not Difficulty)", "bigFont.fnt");
+            m_note->setAnchorPoint({0.f, 0.f});
+            m_note->setColor({150, 150, 150});
+            m_note->setScale(0.42f);
+            m_note->setPosition({8.f, 30.f});
+            this->addChild(m_note);
+
+            m_precision = CCLabelBMFont::create(precisionText().c_str(), "bigFont.fnt");
+            m_precision->setAnchorPoint({0.f, 0.f});
+            m_precision->setColor({215, 215, 215});
+            m_precision->setScale(0.42f);
+            if (m_precision->getScaledContentSize().width > win.width - 16.f) {
+                m_precision->setScale(0.42f * (win.width - 16.f) / m_precision->getScaledContentSize().width);
+            }
+            m_precision->setPosition({8.f, 8.f});
+            this->addChild(m_precision);
+
+            this->setTouchEnabled(true);
+            this->setKeypadEnabled(true);
+            this->update(0.f);
+            this->scheduleUpdate();
+            return true;
+        }
+
+        static std::string precisionText() {
+            auto const& rs = g().shown.results;
+            if (rs.empty()) return "Raw Precision: count the run to see it";
+            double raw = 0.0, cbf = 0.0;
+            for (auto const& r : rs) {
+                raw += clickPrecision(r, false);
+                cbf += clickPrecision(r, true);
+            }
+            std::string text = fmt::format("Raw Precision: {:.2f}", raw);
+            if (std::abs(cbf - raw) > 0.005) text += fmt::format(" ({:.2f} w/ CBF)", cbf);
+            return text;
+        }
+
+        void registerWithTouchDispatcher() override {
+            CCDirector::get()->getTouchDispatcher()->addTargetedDelegate(this, -600, true);
+        }
+
+        bool ccTouchBegan(CCTouch*, CCEvent*) override {
+            this->skip();
+            return true;
+        }
+
+        void keyBackClicked() override { this->skip(); }
+
+        void skip() {
+            if (m_time < m_duration) m_time = m_duration;
+        }
+
+        void update(float dt) override {
+            constexpr float textIn = 0.35f, fadeOut = 0.45f;
+            m_time += dt;
+
+            if (m_time >= m_duration && !m_resumed) {
+                // the level resumes underneath and the replay starts while this fades
+                m_resumed = true;
+                this->setTouchEnabled(false);
+                this->setKeypadEnabled(false);
+                resumeLevel();
+            }
+
+            float text = std::min(m_time / textIn, 1.f);
+            float card = 1.f;
+            if (m_time > m_duration) {
+                card = std::max(0.f, 1.f - (m_time - m_duration) / fadeOut);
+                text = std::min(text, card);
+            }
+            this->setOpacity(static_cast<GLubyte>(255.f * card));
+            for (auto* lbl : {m_name, m_note, m_precision}) lbl->setOpacity(static_cast<GLubyte>(255.f * text));
+
+            if (m_time >= m_duration + fadeOut) {
+                this->unscheduleUpdate();
+                this->removeFromParentAndCleanup(true);
+            }
+        }
+
+    private:
+        CCLabelBMFont* m_name = nullptr;
+        CCLabelBMFont* m_note = nullptr;
+        CCLabelBMFont* m_precision = nullptr;
+        float m_time = 0.f;
+        float m_duration = 3.5f;
+        bool m_resumed = false;
+    };
+
+    static CCNode* findIntro() {
+        auto* scene = CCDirector::get()->getRunningScene();
+        return scene ? scene->getChildByID("intro"_spr) : nullptr;
+    }
+
+    // Resume now, or after the intro when starting a replay
+    static void resumeAfterIntro(bool replay) {
+        auto* scene = CCDirector::get()->getRunningScene();
+        auto* pl = PlayLayer::get();
+        if (replay && scene && pl && settingBool("show-intro") && !findIntro()) {
+            if (auto* card = IntroCard::create(pl)) {
+                scene->addChild(card, 1000);
+                return;
+            }
+        }
+        resumeLevel();
     }
 
     class CounterPopup : public geode::Popup {
@@ -133,7 +277,7 @@ namespace fpc {
                 return false;
             }
             this->onClose(nullptr);
-            resumeLevel();
+            resumeAfterIntro(replay);
             return true;
         }
 
@@ -170,6 +314,10 @@ namespace fpc {
         auto* pl = PlayLayer::get();
         log::info("Open Counter Menu keybind pressed ({})", pl ? "in a level" : "not in a level");
         if (!pl) return false;
+        if (auto* intro = typeinfo_cast<IntroCard*>(findIntro())) {
+            intro->skip(); // the keybind skips the replay intro
+            return true;
+        }
         if (auto* open = findCounterPopup()) {
             open->keyBackClicked(); // already open: close it
             return true;

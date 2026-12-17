@@ -31,6 +31,10 @@ namespace fpc {
         return Mod::get()->getSettingValue<std::string>(key);
     }
 
+    double settingFloat(char const* key) {
+        return Mod::get()->getSettingValue<double>(key);
+    }
+
     // ------------------------------------------------------------ result set
 
     int ResultSet::framePerfects() const {
@@ -218,16 +222,51 @@ namespace fpc {
 
     // ------------------------------------------------------------ display helpers
 
+    int windowTier(Result const& r) {
+        if (r.desync || r.window > kMaxCountedWindow) return -1;
+        if (r.window >= 9) return 0;
+        if (r.window >= 7) return 1;
+        if (r.window >= 5) return 2;
+        if (r.window == 4) return 3;
+        if (r.window == 3) return 4;
+        if (r.window == 2) return 5;
+        return 6; // 0-1 frames
+    }
+
+    char const* tierName(int tier) {
+        static constexpr char const* names[kTierCount] = {"9-12", "7-8", "5-6", "4", "3", "2", "1"};
+        return tier >= 0 && tier < kTierCount ? names[tier] : "";
+    }
+
+    cocos2d::ccColor3B tierTextColor(int tier) {
+        static constexpr cocos2d::ccColor3B colors[kTierCount] = {
+            {122, 118, 250}, // 9-12 periwinkle
+            {110, 195, 245}, // 7-8 sky blue
+            {130, 230, 135}, // 5-6 green
+            {245, 245, 245}, // 4 white
+            {245, 240, 110}, // 3 yellow
+            {245, 180, 65},  // 2 orange
+            {245, 95, 75},   // 1 red
+        };
+        return tier >= 0 && tier < kTierCount ? colors[tier] : cocos2d::ccColor3B{160, 160, 160};
+    }
+
+    cocos2d::ccColor3B tierRingColor(int tier) {
+        static constexpr cocos2d::ccColor3B colors[kTierCount] = {
+            {30, 70, 255},   // 9-12 blue
+            {0, 225, 250},   // 7-8 cyan
+            {40, 240, 140},  // 5-6 green
+            {240, 240, 240}, // 4 white
+            {255, 235, 40},  // 3 yellow
+            {255, 150, 30},  // 2 orange
+            {255, 55, 55},   // 1 red
+        };
+        return tier >= 0 && tier < kTierCount ? colors[tier] : cocos2d::ccColor3B{150, 150, 150};
+    }
+
     cocos2d::ccColor4F windowColor(Result const& r) {
-        if (r.window <= 0) return {1.f, 0.25f, 1.f, 1.f};            // only possible with CBF
-        if (r.window == 1) {
-            if (r.isCbfFramePerfect()) return {1.f, 0.1f, 0.45f, 1.f}; // frame perfect even with CBF
-            return {1.f, 0.25f, 0.25f, 1.f};
-        }
-        if (r.window == 2) return {1.f, 0.6f, 0.15f, 1.f};
-        if (r.window == 3) return {1.f, 0.92f, 0.2f, 1.f};
-        if (r.window <= 5) return {0.35f, 1.f, 0.45f, 1.f};
-        return {0.35f, 0.8f, 1.f, 1.f};
+        auto c = tierRingColor(windowTier(r));
+        return {c.r / 255.f, c.g / 255.f, c.b / 255.f, 1.f};
     }
 
     std::string windowLabel(Result const& r) {
@@ -237,13 +276,27 @@ namespace fpc {
         return s;
     }
 
+    std::string ringLabel(Result const& r) {
+        std::string s = std::to_string(std::max(r.window, 0));
+        if (r.clampL || r.clampR) s += "+";
+        else if (r.frac > 0.f) s += "~";
+        return s;
+    }
+
+    double clickPrecision(Result const& r, bool withCbf) {
+        if (windowTier(r) < 0) return 0.0;
+        double width = withCbf && r.cbf ? std::max(static_cast<double>(r.cbfWidth), 0.25)
+                                        : std::max(static_cast<double>(r.window), 0.5);
+        return 4.0 / width;
+    }
+
     int windowSound(Result const& r) {
         if (r.desync) return 0;
         int bellMax = static_cast<int>(settingInt("bell-max-window"));
         int dingMin = static_cast<int>(settingInt("ding-min-window"));
         bool tight = r.window <= bellMax || (r.cbf && r.cbfWidth <= static_cast<float>(bellMax));
         if (tight && !(r.clampL || r.clampR) && settingBool("play-bell")) return 1;
-        if (r.window >= dingMin && settingBool("play-ding")) return 2;
+        if (windowTier(r) >= 0 && r.window >= dingMin && settingBool("play-ding")) return 2;
         return 0;
     }
 

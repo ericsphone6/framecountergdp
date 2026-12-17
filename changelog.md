@@ -1,3 +1,16 @@
+# 1.4.0
+- New look, matching frame window counter videos:
+  - Counter rows per window tier (9-12, 7-8, 5-6, 4, 3, 2, 1 frames), each in its own color, counting up as you pass them
+  - Glow pulse: a row's number flashes white with a soft glow every time one is passed
+  - Click rings stay where each click happened, with the window number on their left ("+" = at least, "~" = between frames)
+  - (x.xx) w/ CBF popup after tight clicks
+  - Percent and raw precision in the bottom-left (with the CBF value at the end of the level)
+  - Thin player path line
+- Replay intro card: level name, (Precision is not Difficulty) and the run's raw precision
+- Windows up to 12 frames are measured by default (Max Shift 12)
+- New settings: Counter Size, Glow Pulse, CBF Popup, Percent and Raw Precision, Player Path, Intro Card, Intro Length
+- Window bands are now off by default
+
 # 1.3.0
 - NaN-style replays: play your run or an imported macro with the HUD, click rings and trajectories (safe mode)
 - Macro import: GDR (.gdr2, .gdr, .gdr.json) from xdBot, Eclipse, GDMegaOverlay, Mega Hack and other 2.2 bots

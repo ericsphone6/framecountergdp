@@ -20,6 +20,13 @@ Test runs happen in the real game, so move triggers, rotating hazards, spawned g
 - a shifted jump only counts as "back on track" once the player **and** every moving object match your run again
 - if a checkpoint rewind doesn't bring the moving objects back exactly, that jump gets re-simulated from the start of the level (the **Moving Objects** setting: Auto / Checkpoints Only / Full Replay)
 
+## What you see
+- **Counter** (top-left): one row per window tier, 9-12 / 7-8 / 5-6 / 4 / 3 / 2 / 1 frames. The number glows every time one is passed.
+- **Rings** on every counted click, in the tier's color, with the window in frames next to them. "+" = at least that many, "~" = the click was between frames.
+- **(x.xx) w/ CBF** next to the counter after a click with a window of 3 frames or less: its measured sub-frame width.
+- **Bottom-left**: percent and **raw precision** (4 / window for every counted click: 4 frames = 1.00, 2 frames = 2.00, 1 frame = 4.00). Precision is not difficulty.
+- **Replay intro**: the level name, (Precision is not Difficulty) and the run's raw precision.
+
 ## Tips
 - Turn off noclip, replay bots, speedhack, TPS / physics bypass and other physics mods while recording and counting.
 - Practice mode runs aren't recorded.

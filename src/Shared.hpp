@@ -126,6 +126,7 @@ namespace fpc {
     bool settingBool(char const* key);
     int64_t settingInt(char const* key);
     std::string settingString(char const* key);
+    double settingFloat(char const* key);
 
     // ---- storage (Geode saved values, per level) ----
     std::string levelKey(PlayLayer* pl);
@@ -137,8 +138,24 @@ namespace fpc {
     void saveTrajectories(std::string const& key, ResultSet const& set);
 
     // ---- display helpers (shared by the HUD, markers and click rings) ----
+    // Frame window tiers, top to bottom as the HUD shows them:
+    // 0 = 9-12, 1 = 7-8, 2 = 5-6, 3 = 4, 4 = 3, 5 = 2, 6 = 0-1 frames.
+    // Windows wider than 12 frames (and desynced jumps) aren't counted: tier -1.
+    constexpr int kTierCount = 7;
+    constexpr int kMaxCountedWindow = 12;
+    int windowTier(Result const& r);
+    char const* tierName(int tier);
+    cocos2d::ccColor3B tierTextColor(int tier);  // HUD row color
+    cocos2d::ccColor3B tierRingColor(int tier);  // ring + ring number color (stronger)
     cocos2d::ccColor4F windowColor(Result const& r);
-    std::string windowLabel(Result const& r);
+    std::string windowLabel(Result const& r); // detailed: "2f+ 1.35"
+    // Number next to a ring: the window in frames, "+" = at least that many (another
+    // input or the shift limit stopped the search), "~" = the click landed between frames
+    std::string ringLabel(Result const& r);
+    // How tight one counted click was: 4 / window in frames, so a 4-frame (~60 Hz)
+    // window = 1.00, a 2-frame = 2.00, a 1-frame = 4.00, an 8-frame = 0.50.
+    // withCbf: use the measured sub-frame width where there is one.
+    double clickPrecision(Result const& r, bool withCbf);
     // 0 = no sound, 1 = bell (tight window), 2 = ding (loose window)
     int windowSound(Result const& r);
 

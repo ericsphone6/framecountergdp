@@ -430,8 +430,8 @@ $on_mod(Loaded) {
     });
 
     auto dirty = +[](bool) { fpc::g().markersDirty = true; };
-    listenForSettingChanges<bool>("show-markers", dirty);
+    listenForSettingChanges<bool>("show-bands", dirty);
     listenForSettingChanges<bool>("show-labels", dirty);
-    listenForSettingChanges<int64_t>("marker-max-window", +[](int64_t) { fpc::g().markersDirty = true; });
+    listenForSettingChanges<int64_t>("ring-max-window", +[](int64_t) { fpc::g().markersDirty = true; });
     listenForSettingChanges<std::string>("hud-position", +[](std::string) { fpc::g().markersDirty = true; });
 }

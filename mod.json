@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.3.0",
+	"version": "v1.4.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -64,9 +64,9 @@
 		},
 		"max-shift": {
 			"name": "Max Shift (frames)",
-			"description": "How far each jump gets moved earlier and later before the counter stops looking. Windows bigger than this show as \"N+\". Lower is faster.",
+			"description": "How far (in frames) each jump is moved earlier and later while measuring. 12 measures every window the counter shows (up to 9-12 frames); lower is faster but wider windows stop being counted.",
 			"type": "int",
-			"default": 8,
+			"default": 12,
 			"min": 1,
 			"max": 32
 		},
@@ -101,7 +101,7 @@
 		},
 		"hud-mode": {
 			"name": "HUD Rows",
-			"description": "<cy>Frame Windows</c>: CBF-only, 1-frame, 2-frame, 3-frame, 4+ frame.\n<cp>CBF Bands</c>: sub-frame widths (<0.25f, 0.25-0.50f, ...).\n<cg>Both</c>: both lists.",
+			"description": "Frame Windows: one row per window tier (9-12, 7-8, 5-6, 4, 3, 2 and 0-1 frames), counting up as you pass them. CBF Bands: rows by measured sub-frame width. Both: one under the other.",
 			"type": "string",
 			"one-of": [
 				"Frame Windows",
@@ -121,41 +121,73 @@
 			],
 			"default": "Top Left"
 		},
+		"hud-scale": {
+			"name": "Counter Size",
+			"description": "Size of the counter, the CBF popup and the percent/precision text.",
+			"type": "float",
+			"default": 1.0,
+			"min": 0.4,
+			"max": 2.0
+		},
+		"hud-glow": {
+			"name": "Glow Pulse",
+			"description": "Flash a row's number white with a soft glow every time one of its windows is passed.",
+			"type": "bool",
+			"default": true
+		},
+		"cbf-popup": {
+			"name": "CBF Popup",
+			"description": "After a click with a window of 3 frames or less, show its measured sub-frame width next to the counter, like (2.55) w/ CBF.",
+			"type": "bool",
+			"default": true
+		},
+		"show-precision": {
+			"name": "Percent and Raw Precision",
+			"description": "Bottom-left: the run's percent and its raw precision so far (4 / window for every counted click: a 4-frame window adds 1.00, a 2-frame 2.00, a 1-frame 4.00). At the end of the level the value with CBF widths is shown next to it.",
+			"type": "bool",
+			"default": true
+		},
 		"visuals-title": {
 			"name": "In-Game Visuals",
 			"type": "title"
 		},
 		"click-markers": {
-			"name": "Click Markers",
-			"description": "An animated ring and the window size pop up on the player the moment a tight jump happens, in the same color as its HUD row.",
-			"type": "bool",
-			"default": true
-		},
-		"show-markers": {
-			"name": "Show Window Markers",
-			"description": "Draws a band over every counted jump showing where in the level you can click.",
+			"name": "Click Rings",
+			"description": "Put a ring where every counted click happens, colored like its row in the counter. Rings stay in the level until they scroll off screen.",
 			"type": "bool",
 			"default": true
 		},
 		"show-labels": {
-			"name": "Show Window Labels",
-			"description": "Text above each marker: frames (\"1f\") and the CBF width in frames (\"1f 0.62\").",
+			"name": "Ring Numbers",
+			"description": "Show the window in frames to the left of each ring. \"+\" means at least that many (another input or the shift limit stopped the search), \"~\" means the click landed between frames (CBF).",
 			"type": "bool",
 			"default": true
+		},
+		"ring-max-window": {
+			"name": "Rings for Windows Up To",
+			"description": "Only put rings (and window bands and trajectories) on clicks whose window is this many frames or less.",
+			"type": "int",
+			"default": 12,
+			"min": 1,
+			"max": 12
+		},
+		"show-path": {
+			"name": "Player Path",
+			"description": "Draw a thin line along where the player has been (not for the wave, which has its own trail).",
+			"type": "bool",
+			"default": true
+		},
+		"show-bands": {
+			"name": "Window Bands",
+			"description": "Shade the full window of every counted click inside the level, with a white line at the click.",
+			"type": "bool",
+			"default": false
 		},
 		"show-trajectories": {
 			"name": "Trajectory Projections",
 			"description": "Yellow lines ahead of the player show the earliest and latest click that still survives each tight jump; red lines (ending in an X) show the first click too early / too late. Comes from the last count.",
 			"type": "bool",
 			"default": true
-		},
-		"marker-max-window": {
-			"name": "Mark Windows Up To",
-			"description": "Window bands, click markers and trajectories only show for windows this many frames or tighter (CBF frame perfects always show).",
-			"type": "int",
-			"default": 3,
-			"min": 1,
-			"max": 32
 		},
 		"hitborders": {
 			"name": "Hitborders",
@@ -168,6 +200,23 @@
 			"description": "Hides everything in the level except the players, hitboxes and the counter's visuals. Use it with Hitborders to see the true gaps.",
 			"type": "bool",
 			"default": false
+		},
+		"replay-title": {
+			"name": "Replay",
+			"type": "title"
+		},
+		"show-intro": {
+			"name": "Intro Card",
+			"description": "Before a replay starts, show a title card with the level name, (Precision is not Difficulty) and the run's raw precision. Click, tap, press Esc or the menu keybind to skip it.",
+			"type": "bool",
+			"default": true
+		},
+		"intro-seconds": {
+			"name": "Intro Length (seconds)",
+			"type": "float",
+			"default": 3.5,
+			"min": 1.0,
+			"max": 15.0
 		},
 		"sound-title": {
 			"name": "Sounds",
@@ -194,7 +243,7 @@
 		},
 		"ding-min-window": {
 			"name": "Ding Min Window (frames)",
-			"description": "4 = windows above 3 frames.",
+			"description": "Ding for counted windows at least this wide (default: above 3 frames). Windows wider than 12 frames aren't counted, so they never ding.",
 			"type": "int",
 			"default": 4,
 			"min": 1,
