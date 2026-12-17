@@ -425,6 +425,61 @@ namespace fpc {
         G.attemptActive = pl && !pl->m_isPracticeMode && !G.playbackActive && settingBool("record-attempts");
     }
 
+    // ------------------------------------------------------------ Fix Desyncs: randomness
+
+    bool fixDesyncs() {
+        return settingBool("fix-desyncs");
+    }
+
+    std::string recordingHash(std::vector<Input> const& inputs) {
+        uint64_t h = 1469598103934665603ull; // FNV-1a
+        auto mix = [&h](uint64_t v) {
+            for (int i = 0; i < 8; i++) {
+                h ^= (v >> (8 * i)) & 0xff;
+                h *= 1099511628211ull;
+            }
+        };
+        for (auto const& in : inputs) {
+            uint32_t frac;
+            std::memcpy(&frac, &in.frac, 4);
+            mix(in.tick);
+            mix(frac);
+            mix(static_cast<uint64_t>(in.button) | (in.down ? 0x100u : 0u) | (in.p1 ? 0x200u : 0u));
+        }
+        return fmt::format("{:016x}", h);
+    }
+
+    bool runChecked(std::string const& key, Recording const& rec) {
+        return Mod::get()->getSavedValue<std::string>("checked-" + key, "") == recordingHash(rec.inputs);
+    }
+
+    RngState captureRng(GJBaseGameLayer* layer) {
+        RngState s;
+        if (!layer) return s;
+        s.fast = GameToolbox::getfast_srand();
+        s.seed = layer->m_randomSeed;
+        s.valid = true;
+        return s;
+    }
+
+    void applyRng(GJBaseGameLayer* layer, RngState const& s) {
+        if (!layer || !s.valid) return;
+        layer->m_randomSeed = s.seed;
+#ifndef GEODE_IS_IOS
+        // GD's iOS binding for this writes to the Windows address: never call it there
+        GameToolbox::fast_srand(s.fast);
+#endif
+    }
+
+    void lockRandomSeed(GJBaseGameLayer* layer) {
+        if (!layer || !fixDesyncs()) return;
+        RngState s;
+        s.fast = 0x5EED5EEDull;
+        s.seed = 0x5EED5EEDull;
+        s.valid = true;
+        applyRng(layer, s);
+    }
+
     Input inputNow(bool down, int button, bool isPlayer1) {
         auto& G = g();
         Input in;

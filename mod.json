@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.9.0",
+	"version": "v1.10.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -61,6 +61,12 @@
 				"Full Replay"
 			],
 			"default": "Auto"
+		},
+		"fix-desyncs": {
+			"name": "Fix Desyncs (experimental)",
+			"description": "Does everything it can to stop runs and macros from desyncing:\n- every attempt from the start gets the same randomness (random triggers play out the same), and rewinds and practice checkpoints restore it\n- when a replay dies early, it re-times the clicks around the death (sub-frame, up to 3 frames either way, up to 4 clicks back) until the run survives, and saves the fixed run\n- Replay and Render check (and fix) a run before playing it\n- Fix Macro in the counter menu does the check on its own\nOff by default: it changes your run's inputs and the game's randomness, so bugs may happen.",
+			"type": "bool",
+			"default": false
 		},
 		"ignore-desyncs": {
 			"name": "Ignore Desyncs",

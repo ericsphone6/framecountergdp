@@ -25,6 +25,7 @@ namespace fpc::macrorec {
             std::set<std::pair<int, bool>> held; // (button, player 1) held at the checkpoint
             PlayerExtra p1, p2;                  // practice fix: the full physics state
             bool hasP2 = false;
+            RngState rng;                        // Fix Desyncs: randomness at the checkpoint
         };
 
         struct State {
@@ -129,6 +130,7 @@ namespace fpc::macrorec {
             c.p2.capture(pl->m_player2);
             c.hasP2 = true;
         }
+        if (fixDesyncs()) c.rng = captureRng(pl);
         s.checkpoints[cp] = std::move(c);
     }
 
@@ -141,6 +143,7 @@ namespace fpc::macrorec {
         // practice fix: put back what GD's own checkpoint doesn't
         if (pl->m_player1) it->second.p1.apply(pl->m_player1);
         if (it->second.hasP2 && pl->m_player2) it->second.p2.apply(pl->m_player2);
+        if (it->second.rng.valid) applyRng(pl, it->second.rng);
     }
 
     void afterReset(PlayLayer* pl) {

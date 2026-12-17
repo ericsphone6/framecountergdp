@@ -182,6 +182,7 @@ class $modify(FPCPlayLayer, PlayLayer) {
         fpc::loadResults(fpc::levelKey(this), G.shown);
         fpc::loadTrajectories(fpc::levelKey(this), G.shown);
         G.markersDirty = true;
+        fpc::lockRandomSeed(this);
         fpc::autoDetectMacro(this); // no run for this level yet: look for a bot macro of it
         fpc::overlayAttach(this);
     }
@@ -196,9 +197,11 @@ class $modify(FPCPlayLayer, PlayLayer) {
             fpc::Playback::get().onLevelReset(this); // a death or restart ends a replay
             fpc::recorderEndAttempt(this, false);    // a restart keeps the run up to here
         }
+        bool fromStart = !m_checkpointArray || m_checkpointArray->count() == 0;
         PlayLayer::resetLevel();
         G.tick = 0;
         G.split = {};
+        if (fromStart) fpc::lockRandomSeed(this); // Fix Desyncs: same randomness every attempt
         if (!counting && !replayReset) {
             fpc::recorderBeginAttempt(this);
             fpc::macrorec::afterReset(this); // a checkpoint respawn puts the tick back

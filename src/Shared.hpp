@@ -177,6 +177,23 @@ namespace fpc {
     // 0 = no sound, 1 = bell (tight window), 2 = ding (loose window)
     int windowSound(Result const& r);
 
+    // ---- Fix Desyncs: randomness ----
+    // GD's random number state (random triggers, random spawns) and the level's seed.
+    struct RngState {
+        uint64_t fast = 0;
+        uint64_t seed = 0;
+        bool valid = false;
+    };
+    bool fixDesyncs(); // the Fix Desyncs setting
+    // fingerprint of a run's inputs (to know a run was already checked for desyncs)
+    std::string recordingHash(std::vector<Input> const& inputs);
+    bool runChecked(std::string const& key, Recording const& rec);
+    RngState captureRng(GJBaseGameLayer* layer);
+    void applyRng(GJBaseGameLayer* layer, RngState const& s);
+    // every attempt from the start gets the same randomness, so a replay plays out
+    // exactly like the run it was recorded from (only with Fix Desyncs on)
+    void lockRandomSeed(GJBaseGameLayer* layer);
+
     // ---- recorder ----
     // a handleButton call happening right now, as an input (tick + sub-tick)
     Input inputNow(bool down, int button, bool isPlayer1);

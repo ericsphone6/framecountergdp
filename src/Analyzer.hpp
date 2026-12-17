@@ -4,6 +4,8 @@
 
 #include <Geode/binding/CheckpointObject.hpp>
 
+#include <deque>
+#include <functional>
 #include <map>
 
 namespace fpc {
@@ -44,6 +46,7 @@ namespace fpc {
         uint32_t tick = 0; // ticks completed when it was taken
         PlayerExtra p1, p2;
         bool hasP2 = false;
+        RngState rng; // Fix Desyncs: randomness at that point
         bool valid() const { return cp.data() != nullptr; }
     };
 
@@ -80,6 +83,10 @@ namespace fpc {
 
         bool running() const { return m_mode != Mode::Idle; }
         bool start(PlayLayer* pl, Recording const& rec, std::string& error);
+        // Fix Macro: only play the run through, fixing desyncs, and save it (no counting).
+        // then() runs afterwards (on the main thread) if it worked.
+        bool startFix(PlayLayer* pl, Recording const& rec, std::string& error, std::function<void()> then);
+        bool fixing() const { return m_fixOnly && this->running(); }
         void cancel(PlayLayer* pl, std::string const& why, bool levelClosing);
 
         // Frame driver: >0 run that many steps, 0 state changed (ask again), <0 stop this frame
@@ -183,7 +190,17 @@ namespace fpc {
         uint32_t m_repairDeath = 0;
         uint32_t m_desyncAt = 0;      // Ignore Desyncs: where the run desynced (0 = it didn't)
         bool m_ignoreDesyncs = false;
-        std::vector<double> m_repairCands;
+        struct RepairCand {
+            int idx = -1;    // input to move
+            int hist = -1;   // snapshot (in m_rollHist) to replay from
+            double time = 0; // where to move it
+        };
+        std::vector<RepairCand> m_repairCands;
+        std::deque<std::pair<int, Snapshot>> m_rollHist; // (input index, snapshot taken right before it)
+        bool m_fixDesyncs = false;
+        bool m_fixOnly = false;
+        std::function<void()> m_then;
+        void saveFixedRun();
         size_t m_repairPos = 0;
         int m_repairs = 0;
 

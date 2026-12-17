@@ -238,7 +238,7 @@ namespace fpc {
 
             m_buttons->removeAllChildren();
             if (an.running()) {
-                this->addButton("Stop Counting", menu_selector(CounterPopup::onStopCount), true);
+                this->addButton(an.fixing() ? "Stop Checking" : "Stop Counting", menu_selector(CounterPopup::onStopCount), true);
             } else if (macrorec::active()) {
                 this->addButton("Stop & Save", menu_selector(CounterPopup::onStopRecordSave), true);
                 this->addButton("Discard", menu_selector(CounterPopup::onStopRecordDiscard), true);
@@ -257,6 +257,11 @@ namespace fpc {
 
             m_extra->removeAllChildren();
             this->addButton("Find Macros", menu_selector(CounterPopup::onFindMacros), true, m_extra, 0.55f, "GJ_button_02.png");
+            if (!an.running() && !pb.active() && !pb.pending() && !macrorec::active() && !render::busy()) {
+                Recording run;
+                bool haveRun = pl && loadRecording(levelKey(pl), run);
+                this->addButton("Fix Macro", menu_selector(CounterPopup::onFixMacro), haveRun, m_extra, 0.55f, "GJ_button_02.png");
+            }
             this->addButton("Convert Macro", menu_selector(CounterPopup::onConvert), true, m_extra, 0.55f, "GJ_button_02.png");
             this->addButton("Edit Bands", menu_selector(CounterPopup::onEditBands), true, m_extra, 0.55f, "GJ_button_02.png");
             if (render::supported()) {
@@ -343,12 +348,19 @@ namespace fpc {
             bool ok = false;
             if (mode == Start::Count) {
                 ok = Analyzer::get().start(pl, rec, error);
-            } else {
-                ok = Playback::get().start(pl, rec, error);
-                if (ok && mode == Start::Render && !render::begin(pl, error)) {
-                    Playback::get().stop(pl, "", false);
-                    ok = false;
+            } else if (fixDesyncs() && !runChecked(levelKey(pl), rec)) {
+                // Fix Desyncs: play the run through first and fix it, then start the replay
+                bool render = mode == Start::Render;
+                ok = Analyzer::get().startFix(pl, rec, error, [render] { startReplayAfterFix(render); });
+                if (ok) {
+                    Notification::create("Frame Perfect Counter: checking the run for desyncs first...",
+                        NotificationIcon::Loading, 2.f)->show();
+                    this->onClose(nullptr);
+                    resumeLevel();
+                    return true;
                 }
+            } else {
+                ok = startReplay(pl, rec, mode == Start::Render, error);
             }
             if (!ok) {
                 FLAlertLayer::create("Frame Perfect Counter", error, "OK")->show();
@@ -357,6 +369,43 @@ namespace fpc {
             this->onClose(nullptr);
             resumeAfterIntro(mode != Start::Count);
             return true;
+        }
+
+        static bool startReplay(PlayLayer* pl, Recording const& rec, bool render, std::string& error) {
+            if (!Playback::get().start(pl, rec, error)) return false;
+            if (render && !render::begin(pl, error)) {
+                Playback::get().stop(pl, "", false);
+                return false;
+            }
+            return true;
+        }
+
+        // after Fix Desyncs checked the run: pause, then replay it (with the intro) like from the menu
+        static void startReplayAfterFix(bool render) {
+            auto* pl = PlayLayer::get();
+            if (!pl) return;
+            Recording rec;
+            if (!loadRecording(levelKey(pl), rec)) return;
+            std::string error;
+            if (!pl->m_isPaused) pl->pauseGame(false);
+            if (!startReplay(pl, rec, render, error)) {
+                FLAlertLayer::create("Frame Perfect Counter", error, "OK")->show();
+                return;
+            }
+            queueInMainThread([] { resumeAfterIntro(true); }); // the pause menu builds this frame
+        }
+
+        void onFixMacro(CCObject*) {
+            auto* pl = PlayLayer::get();
+            Recording rec;
+            if (!pl || !loadRecording(levelKey(pl), rec)) return;
+            std::string error;
+            if (!Analyzer::get().startFix(pl, rec, error, nullptr)) {
+                FLAlertLayer::create("Frame Perfect Counter", error, "OK")->show();
+                return;
+            }
+            this->onClose(nullptr);
+            resumeLevel();
         }
 
         void onCount(CCObject*) { this->startWith(Start::Count); }

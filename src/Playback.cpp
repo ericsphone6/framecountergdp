@@ -127,7 +127,7 @@ namespace fpc {
         // GD reset the level by itself: the replay died, or it was restarted
         if (m_died) {
             this->stop(pl, fmt::format("the replay died at tick {}. It doesn't match this level (or a physics mod "
-                "is on).", m_deathTick), false);
+                "is on). Try Fix Macro in the counter menu (or turn on Fix Desyncs).", m_deathTick), false);
         } else {
             this->stop(pl, m_finished ? "" : "replay stopped", false);
         }

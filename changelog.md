@@ -1,3 +1,10 @@
+# 1.10.0
+- Fix Desyncs (experimental, off by default, in Counting settings):
+  - Same randomness every attempt from the start, and rewinds / practice checkpoints restore it, so random triggers play out the same
+  - When a replay dies early, the clicks around the death are re-timed (sub-frame, up to 3 frames either way, up to 4 clicks back) until the run survives at least 0.5 s past it; the fixed run is saved
+  - Replay and Render check (and fix) the run before playing it, once per run
+- Fix Macro button in the counter menu: check a run for desyncs and fix it, without counting
+
 # 1.9.0
 - Macro Recorder: Record Macro in the counter menu records your play like a bot (REC shows in the corner). Practice mode works: checkpoints rewind the macro and save the player's full physics state, so it still plays back from the start. Beat the level (or Stop & Save) and it becomes the level's run and a macro file (GDR2 by default, Recorded Macro Format setting)
 - More accurate counting:
