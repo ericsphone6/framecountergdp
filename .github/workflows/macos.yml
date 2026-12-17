@@ -5,11 +5,21 @@ name: Build Geode Mod (macOS only)
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS machine to build on (try another one if the build waits a long time)"
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15
+          - macos-14
+          - macos-26
 
 jobs:
   build:
     name: macOS
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
 
     steps:
       - uses: actions/checkout@v7
