@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.7.0",
+	"version": "v1.8.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -95,7 +95,7 @@
 		},
 		"auto-detect-macros": {
 			"name": "Auto-Detect Macros",
-			"description": "When you open a level that has no saved run, search your bots' macro folders (xdBot, Eclipse, GDMegaOverlay, Mega Hack, GDH and any other mod's folders, GD's replays/macros folders and this mod's macros folder) and load the newest macro recorded on that level.",
+			"description": "When you open a level that has no saved run, search your bots' macro folders (xdBot, Eclipse, Silicate, GDMegaOverlay, Mega Hack, GDH and any other mod's folders, GD's replays/macros folders and this mod's macros folder) and load the newest macro recorded on that level.",
 			"type": "bool",
 			"default": true
 		},

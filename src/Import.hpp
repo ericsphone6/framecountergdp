@@ -16,8 +16,14 @@ namespace fpc {
         std::string levelName;
     };
 
-    // GDR 2 (.gdr2), GDR 1 JSON (.gdr / .gdr.json) and GDR 1 binary (msgpack)
+    // GDR 2 (.gdr2), GDR 1 JSON (.gdr / .gdr.json), GDR 1 binary (msgpack) and Silicate (.slc)
     geode::Result<ImportedMacro, std::string> importMacro(std::span<uint8_t const> data);
+
+    // ---- for the format readers ----
+    // frame (0 = first) at `fps` -> the tick (and sub-tick) the counter replays it on
+    Input toInput(double frame, double fps, int button, bool player2, bool down);
+    void finishRecording(ImportedMacro& m);
+    geode::Result<ImportedMacro, std::string> importSlc(std::span<uint8_t const> data); // SlcImport.cpp
 
     geode::Result<ImportedMacro, std::string> importMacroFile(std::string const& pathUtf8);
 

@@ -60,6 +60,7 @@ namespace fpc {
             {"tobyadd.gdh", "GDH"},
             {"syzzi.click_between_frames", "Click Between Frames"},
             {"solargd.frame-perfect-counter", "Frame Perfect Counter"},
+            {"peony.silicate", "Silicate"},
         };
         auto it = known.find(lower(folder));
         return it != known.end() ? it->second : folder;
@@ -90,7 +91,7 @@ namespace fpc {
         auto ends = [&name](std::string const& ext) {
             return name.size() >= ext.size() && name.compare(name.size() - ext.size(), ext.size(), ext) == 0;
         };
-        if (ends(".gdr2") || ends(".gdr")) return true;
+        if (ends(".gdr2") || ends(".gdr") || ends(".slc")) return true;
         if (!ends(".json")) return false;
         if (ends(".gdr.json")) return true;
         // plain .json only inside a macros / replays folder
@@ -189,8 +190,11 @@ namespace fpc {
                 if (m->rec.inputs.empty()) continue;
 
                 int match = 0;
+                bool knowsLevel = m->levelId != 0 || !m->levelName.empty();
                 if (levelId != 0 && m->levelId == levelId) match = 3;
                 else if (!wantName.empty() && squash(m->levelName) == wantName) match = 2;
+                // formats that don't store the level (Silicate): a file named exactly after it counts
+                else if (!knowsLevel && !wantName.empty() && squash(utf8(c.path.stem())) == wantName) match = 2;
                 else if (c.nameHit) match = 1;
                 if (match == 0) continue;
 
@@ -309,7 +313,7 @@ namespace fpc {
             content->removeAllChildren();
             if (m_found.empty()) {
                 m_status->setString(fmt::format("No macros for this level in {} folders ({} macros checked).\n"
-                    "Put .gdr2 / .gdr / .gdr.json files in the macros folder,\nor add your bot's folder in the "
+                    "Put .gdr2 / .gdr / .gdr.json / .slc files in the macros folder,\nor add your bot's folder in the "
                     "Macro Folders setting.", scan.folders, scan.checked).c_str());
                 return;
             }

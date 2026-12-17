@@ -1,3 +1,7 @@
+# 1.8.0
+- Silicate macros (.slc, both SLC2 and SLC3): import them, and they're found automatically in Silicate's folder. Silicate macros don't store the level, so auto-detect loads one named exactly like the level; Find Macros also lists ones with the level name in the file name
+- Supports TPS changes partway through a macro, and macros that start with a restart
+
 # 1.7.0
 - Render editing (mod settings > Render Editing):
   - Video Ends: Cut at the End (default, no end animation or Level Complete), Show End Animation, or Show Level Complete

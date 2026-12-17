@@ -25,7 +25,7 @@ namespace fpc {
     // GDR frames start at 0 and count physics steps; our ticks start at 1. A replay
     // recorded at another rate (physics bypass) is mapped onto 240 TPS, with the
     // remainder kept as a sub-tick time.
-    static Input toInput(double frame, double fps, int button, bool player2, bool down) {
+    Input toInput(double frame, double fps, int button, bool player2, bool down) {
         double t = frame * 240.0 / (fps > 0 ? fps : 240.0) + 1.0;
         double whole = std::floor(t);
         Input in;
@@ -38,7 +38,7 @@ namespace fpc {
         return in;
     }
 
-    static void finishRecording(ImportedMacro& m) {
+    void finishRecording(ImportedMacro& m) {
         std::stable_sort(m.rec.inputs.begin(), m.rec.inputs.end(), [](Input const& a, Input const& b) {
             return a.tick < b.tick;
         });
@@ -245,6 +245,10 @@ namespace fpc {
     // ------------------------------------------------------------ entry points
 
     geode::Result<ImportedMacro, std::string> importMacro(std::span<uint8_t const> data) {
+        if ((data.size() >= 8 && std::memcmp(data.data(), "SLC3RPLY", 8) == 0) ||
+            (data.size() >= 4 && std::memcmp(data.data(), "SILL", 4) == 0)) {
+            return importSlc(data);
+        }
         if (data.size() >= 3 && data[0] == 'G' && data[1] == 'D' && data[2] == 'R') {
             return importGdr2(data);
         }
@@ -263,7 +267,7 @@ namespace fpc {
             return importGdr1(root.unwrap(), "GDR (binary)");
         }
         return geode::Err(std::string("unknown macro format. Supported: GDR (.gdr2, .gdr, .gdr.json) from xdBot, "
-            "Eclipse, GDMegaOverlay, Mega Hack and other 2.2 bots"));
+            "Eclipse, GDMegaOverlay, Mega Hack and other 2.2 bots, and Silicate (.slc)"));
     }
 
     geode::Result<ImportedMacro, std::string> importMacroFile(std::string const& pathUtf8) {
@@ -288,7 +292,7 @@ namespace fpc {
 
     void pickAndImportMacro(geode::Function<void()> onDone) {
         file::FilePickOptions options;
-        options.filters.push_back({"Bot macros (GDR)", {"*.gdr2", "*.gdr", "*.json"}});
+        options.filters.push_back({"Bot macros (GDR, Silicate)", {"*.gdr2", "*.gdr", "*.json", "*.slc"}});
         async::spawn(file::pick(file::PickMode::OpenFile, std::move(options)),
             [onDone = std::move(onDone)](file::PickResult result) mutable {
                 if (result.isErr()) {
