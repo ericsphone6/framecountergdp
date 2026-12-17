@@ -36,6 +36,7 @@ namespace fpc {
         void restoreStats(PlayLayer* pl);
 
         std::vector<Input> m_inputs;
+        bool m_seedLocked = false; // the run was recorded with the locked random seed
         size_t m_cursor = 0;
         uint32_t m_lastInputTick = 0;
         bool m_active = false;

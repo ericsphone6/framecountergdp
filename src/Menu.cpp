@@ -314,7 +314,15 @@ namespace fpc {
         }
 
         void onStopRecordSave(CCObject*) {
-            macrorec::stop(PlayLayer::get(), true);
+            auto* pl = PlayLayer::get();
+            macrorec::stop(pl, true);
+            if (macrorec::checkPending(pl)) {
+                // check it for desyncs right away (and fix it)
+                this->onClose(nullptr);
+                macrorec::startCheck(pl);
+                resumeLevel();
+                return;
+            }
             this->refresh();
         }
 

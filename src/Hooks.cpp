@@ -205,6 +205,7 @@ class $modify(FPCPlayLayer, PlayLayer) {
         if (!counting && !replayReset) {
             fpc::recorderBeginAttempt(this);
             fpc::macrorec::afterReset(this); // a checkpoint respawn puts the tick back
+            if (fromStart) fpc::macrorec::onLevelRestart(this); // check a just-recorded macro
         }
     }
 

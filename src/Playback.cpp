@@ -18,15 +18,15 @@ namespace fpc {
             error = "Not in a level.";
             return false;
         }
-        if (pl->m_isPracticeMode) {
-            error = "Leave practice mode first.";
-            return false;
-        }
         if (!rec.valid()) {
             error = "No run to replay for this level yet. Play an attempt or import a macro first.";
             return false;
         }
+        if (pl->m_isPracticeMode) {
+            pl->togglePracticeMode(false); // replays run in normal mode (safe mode keeps it from counting)
+        }
         m_inputs = rec.inputs;
+        m_seedLocked = rec.seedLocked;
         std::stable_sort(m_inputs.begin(), m_inputs.end(), [](Input const& a, Input const& b) {
             return a.tick < b.tick;
         });
@@ -75,6 +75,7 @@ namespace fpc {
 
         m_resetting = true;
         G.split = {};
+        G.forceSeedLock = m_seedLocked; // same randomness as when it was recorded
         pl->m_checkpointArray->removeAllObjects();
         pl->resetLevel(); // from the start (or the start pos the run was recorded from)
         m_resetting = false;
@@ -95,6 +96,7 @@ namespace fpc {
         auto& G = g();
         G.playbackActive = false;
         G.split = {};
+        G.forceSeedLock = false;
         if (wasActive) {
             this->restoreStats(pl);
             if (restart) G.pendingReset = true;

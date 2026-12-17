@@ -5,6 +5,7 @@
 #include "MacroScan.hpp"
 
 #include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/binding/LevelSettingsObject.hpp>
 #include <Geode/ui/Notification.hpp>
 #include <Geode/utils/file.hpp>
 
@@ -35,6 +36,19 @@ namespace fpc::macrorec {
             CheckpointObject* loaded = nullptr; // set while a respawn is going on
             int attempts = 0;
         };
+
+        // the last macro saved: checked for desyncs afterwards, and its file written again
+        struct Saved {
+            std::string key;
+            asp::fs::Path path;
+            MacroFormat format = MacroFormat::Gdr2;
+            bool checkPending = false;
+        };
+
+        Saved& saved() {
+            static Saved v;
+            return v;
+        }
 
         State& st() {
             static State s;
@@ -103,6 +117,9 @@ namespace fpc::macrorec {
         if (!pl) return;
         s = {};
         s.active = true;
+        s.rec.seedLocked = true;
+        // the same randomness every attempt (random triggers), so the macro replays exactly
+        g().forceSeedLock = true;
         // start from the top: old practice checkpoints would respawn mid-level
         if (pl->m_checkpointArray) pl->m_checkpointArray->removeAllObjects();
         g().pendingReset = true; // on the next frame
@@ -130,7 +147,7 @@ namespace fpc::macrorec {
             c.p2.capture(pl->m_player2);
             c.hasP2 = true;
         }
-        if (fixDesyncs()) c.rng = captureRng(pl);
+        c.rng = captureRng(pl); // random triggers carry on the same after a respawn
         s.checkpoints[cp] = std::move(c);
     }
 
@@ -162,22 +179,36 @@ namespace fpc::macrorec {
         auto const& c = it->second;
         g().tick = c.tick;
         if (s.rec.inputs.size() > c.inputs) s.rec.inputs.resize(c.inputs);
-        // buttons held at the checkpoint are let go on respawn: release them there
-        for (auto const& [button, p1] : c.held) {
-            Input in;
-            in.tick = c.tick + 1;
-            in.button = button;
-            in.p1 = p1;
-            in.down = false;
-            s.rec.inputs.push_back(in);
+        // after a respawn the game goes on with the buttons you're really holding:
+        // make the macro hold exactly those from here
+        auto heldNow = [pl](int button, bool p1) {
+            auto* p = p1 || !pl->m_player2 ? pl->m_player1 : pl->m_player2;
+            if (!p) return false;
+            auto it = p->m_holdingButtons.find(button);
+            return it != p->m_holdingButtons.end() && it->second;
+        };
+        bool twoPlayer = pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode;
+        for (int button : {1, 2, 3}) {
+            for (bool p1 : {true, false}) {
+                if (!p1 && !twoPlayer) continue;
+                bool was = c.held.count({button, p1}) > 0;
+                bool now = heldNow(button, p1);
+                if (was == now) continue;
+                Input in;
+                in.tick = c.tick + 1;
+                in.button = button;
+                in.p1 = p1;
+                in.down = now;
+                s.rec.inputs.push_back(in);
+            }
         }
-        (void)pl;
     }
 
     void stop(PlayLayer* pl, bool save, std::string const& why) {
         auto& s = st();
         if (!s.active) return;
         s.active = false;
+        g().forceSeedLock = false;
         auto rec = std::move(s.rec);
         s.checkpoints.clear();
         if (!save || !pl) {
@@ -191,6 +222,8 @@ namespace fpc::macrorec {
         }
         std::stable_sort(rec.inputs.begin(), rec.inputs.end(), [](Input const& a, Input const& b) { return a.tick < b.tick; });
         rec.endTick = std::max<uint32_t>({g().tick, rec.inputs.back().tick + 1, 1});
+        rec.completed = pl->m_levelEndAnimationStarted || pl->m_hasCompletedLevel || rec.completed;
+        rec.seedLocked = true;
 
         // it becomes this level's run: Count, Replay and Render use it
         saveRecording(levelKey(pl), rec);
@@ -216,12 +249,63 @@ namespace fpc::macrorec {
             return;
         }
         log::info("Macro saved: {} ({} inputs)", path.string(), rec.inputs.size());
-        Notification::create(fmt::format("Frame Perfect Counter: macro saved ({} inputs, {}). It's this level's run now.",
-            rec.inputs.size(), formatName(format)), NotificationIcon::Success, 4.f)->show();
+        auto& sv = saved();
+        sv.key = levelKey(pl);
+        sv.path = path;
+        sv.format = format;
+        sv.checkPending = settingBool("recorder-check");
+        Notification::create(fmt::format("Frame Perfect Counter: macro saved ({} inputs, {}).{}", rec.inputs.size(),
+            formatName(format), sv.checkPending ? " It gets checked for desyncs next." : ""),
+            NotificationIcon::Success, 4.f)->show();
+    }
+
+    bool checkPending(PlayLayer* pl) {
+        auto const& sv = saved();
+        return pl && sv.checkPending && sv.key == levelKey(pl);
+    }
+
+    void startCheck(PlayLayer* pl) {
+        auto& sv = saved();
+        if (!checkPending(pl)) return;
+        sv.checkPending = false;
+        Recording rec;
+        if (!loadRecording(sv.key, rec)) return;
+        std::string error;
+        if (!Analyzer::get().startFix(pl, rec, error, nullptr)) {
+            log::warn("Couldn't check the recorded macro: {}", error);
+            return;
+        }
+        Notification::create("Frame Perfect Counter: checking the recorded macro for desyncs...",
+            NotificationIcon::Loading, 2.f)->show();
+    }
+
+    void onLevelRestart(PlayLayer* pl) {
+        if (!checkPending(pl) || Analyzer::get().running()) return;
+        // after the restart from the end screen: check it once the reset is done
+        queueInMainThread([] {
+            auto* now = PlayLayer::get();
+            if (now && !Analyzer::get().running()) startCheck(now);
+        });
+    }
+
+    void onRunChecked(std::string const& key, int fixes) {
+        auto& sv = saved();
+        if (sv.key != key || sv.path.string().empty()) return;
+        sv.checkPending = false;
+        if (fixes <= 0) return; // the file already plays through
+        Recording rec;
+        if (!loadRecording(key, rec)) return;
+        auto macro = macroFromRun(rec, PlayLayer::get());
+        auto bytes = exportMacro(macro, sv.format);
+        if (!bytes) return;
+        if (file::writeBinary(sv.path, bytes.unwrap())) {
+            log::info("Rewrote {} with {} fixes", sv.path.string(), fixes);
+        }
     }
 
     void onComplete(PlayLayer* pl) {
         if (!st().active) return;
+        st().rec.completed = true;
         stop(pl, true);
     }
 

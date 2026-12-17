@@ -19,6 +19,14 @@ namespace fpc::macrorec {
     void onComplete(PlayLayer* pl);
     void onQuit(PlayLayer* pl);
 
+    // After saving, the macro is checked for desyncs (and fixed) by replaying it:
+    // right away after Stop & Save, or when you restart after beating the level.
+    bool checkPending(PlayLayer* pl);
+    void startCheck(PlayLayer* pl);
+    void onLevelRestart(PlayLayer* pl);
+    // a check of this level's run finished: write the (fixed) macro file again
+    void onRunChecked(std::string const& key, int fixes);
+
     size_t inputCount();
     std::string statusText();
 }

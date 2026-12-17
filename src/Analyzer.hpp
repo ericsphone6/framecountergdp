@@ -199,6 +199,10 @@ namespace fpc {
         std::deque<std::pair<int, Snapshot>> m_rollHist; // (input index, snapshot taken right before it)
         bool m_fixDesyncs = false;
         bool m_fixOnly = false;
+        bool m_exactRepair = false;            // test fixes with replays from the start (exact, slower)
+        std::vector<uint32_t> m_fixedDeaths;   // where fixes were made (a repeat there = the fix didn't hold)
+        void beginRepairWith(PlayLayer* pl, bool exact);
+        void restartCapture(PlayLayer* pl);
         std::function<void()> m_then;
         void saveFixedRun();
         size_t m_repairPos = 0;

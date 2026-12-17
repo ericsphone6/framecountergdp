@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.10.0",
+	"version": "v1.11.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -128,6 +128,12 @@
 				"Silicate"
 			],
 			"default": "GDR2"
+		},
+		"recorder-check": {
+			"name": "Check Recorded Macros",
+			"description": "After a macro is saved, replay it from the start and fix any desync (like Fix Macro), then write the file again. Runs right after Stop & Save, or when you restart after beating the level.",
+			"type": "bool",
+			"default": true
 		},
 		"macro-converter": {
 			"name": "Macro Converter",

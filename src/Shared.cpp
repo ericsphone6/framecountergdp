@@ -91,6 +91,7 @@ namespace fpc {
             out += fmt::format("{},{:.6f},{},{},{};", in.tick, in.frac, in.down ? 1 : 0, in.button, in.p1 ? 1 : 0);
         }
         Mod::get()->setSavedValue<std::string>("rec-" + key, out);
+        Mod::get()->setSavedValue<std::string>("recflags-" + key, rec.seedLocked ? "seed" : "");
     }
 
     bool loadRecording(std::string const& key, Recording& out) {
@@ -101,6 +102,7 @@ namespace fpc {
         if (head.size() < 3 || head[0] != "1") return false;
         out.endTick = static_cast<uint32_t>(std::strtoul(head[1].c_str(), nullptr, 10));
         out.completed = head[2] == "1";
+        out.seedLocked = Mod::get()->getSavedValue<std::string>("recflags-" + key, "").find("seed") != std::string::npos;
         if (head.size() >= 4) {
             for (auto const& rec : split(head[3], ';')) {
                 unsigned tick = 0;
@@ -423,6 +425,7 @@ namespace fpc {
         G.attempt = {};
         G.attemptEnded = false;
         G.attemptActive = pl && !pl->m_isPracticeMode && !G.playbackActive && settingBool("record-attempts");
+        G.attempt.seedLocked = seedLockOn();
     }
 
     // ------------------------------------------------------------ Fix Desyncs: randomness
@@ -471,8 +474,12 @@ namespace fpc {
 #endif
     }
 
+    bool seedLockOn() {
+        return fixDesyncs() || g().forceSeedLock;
+    }
+
     void lockRandomSeed(GJBaseGameLayer* layer) {
-        if (!layer || !fixDesyncs()) return;
+        if (!layer || !seedLockOn()) return;
         RngState s;
         s.fast = 0x5EED5EEDull;
         s.seed = 0x5EED5EEDull;

@@ -1,3 +1,18 @@
+# 1.11.0
+- Fix Macro, reworked:
+  - Works in practice mode (it leaves practice by itself), so macros recorded in practice can be checked right away
+  - Many more fixes tried: the click before the death up to 4 frames either way and at sub-frame timings, the next clicks a little earlier, and up to 6 clicks back
+  - After every fix the run is replayed from the very start: a fix only stays if the whole run plays through
+  - If quick tests (from rewinds) find nothing, or a fix doesn't hold, every test is replayed from the start instead (exact)
+  - When it can't fix everything it keeps the fixes it made and says where it still desyncs
+  - Fixes never put clicks out of order
+- Macro recorder, more accurate:
+  - Same randomness every attempt while recording (random triggers), and replays / checks use it too
+  - Random state saved and restored with every practice checkpoint
+  - After a respawn the macro holds exactly the buttons you're really holding
+  - Check Recorded Macros (on by default): the saved macro is replayed and fixed right after Stop & Save, or when you restart after beating the level, and the file is written again
+- Replay and Render leave practice mode by themselves
+
 # 1.10.0
 - Fix Desyncs (experimental, off by default, in Counting settings):
   - Same randomness every attempt from the start, and rewinds / practice checkpoints restore it, so random triggers play out the same

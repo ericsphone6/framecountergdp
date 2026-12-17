@@ -38,6 +38,7 @@ namespace fpc {
         std::vector<Input> inputs;
         uint32_t endTick = 0;   // death tick, or the tick the end animation started
         bool completed = false; // reached the end of the level
+        bool seedLocked = false; // recorded with the locked random seed: replay it with the same seed
         bool valid() const { return !inputs.empty() && endTick > 0; }
     };
 
@@ -103,6 +104,7 @@ namespace fpc {
         bool restoring = false;       // our own checkpoint restore is running resetLevel
         bool pendingReset = false;    // reset the level on the next unpaused frame
         bool playbackActive = false;  // a NaN-style replay is playing
+        bool forceSeedLock = false;   // the run being recorded / replayed / checked uses the locked seed
         SplitState split;
 
         // moving objects: a running fingerprint of everything that moves or changes the
@@ -191,7 +193,9 @@ namespace fpc {
     RngState captureRng(GJBaseGameLayer* layer);
     void applyRng(GJBaseGameLayer* layer, RngState const& s);
     // every attempt from the start gets the same randomness, so a replay plays out
-    // exactly like the run it was recorded from (only with Fix Desyncs on)
+    // exactly like the run it was recorded from (with Fix Desyncs on, while the macro
+    // recorder records, and when replaying / checking a run that was recorded that way)
+    bool seedLockOn();
     void lockRandomSeed(GJBaseGameLayer* layer);
 
     // ---- recorder ----
