@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.8.0",
+	"version": "v1.9.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -40,16 +40,16 @@
 			"type": "bool",
 			"default": true
 		},
-		"accuracy": {
+		"count-accuracy": {
 			"name": "Accuracy",
-			"description": "<cg>Fast</c>: 1/8 frame CBF precision, short look-ahead.\n<cy>Normal</c>: 1/64 frame CBF precision.\n<cr>Absolute</c>: 1/1024 frame CBF precision and a long look-ahead after every shifted jump. Slow, most accurate.",
+			"description": "Absolute (most accurate, slowest): a shifted jump only counts as surviving if its run gets back onto the recorded run or reaches the end, with every later click played as recorded, and sub-frame (CBF) edges are found to 1/4096 of a frame. Normal: a shifted run that survives 2.5 seconds and the player's next two clicks counts. Fast: 0.5 seconds.",
 			"type": "string",
 			"one-of": [
 				"Fast",
 				"Normal",
 				"Absolute"
 			],
-			"default": "Normal"
+			"default": "Absolute"
 		},
 		"rewind-mode": {
 			"name": "Moving Objects",
@@ -61,6 +61,12 @@
 				"Full Replay"
 			],
 			"default": "Auto"
+		},
+		"ignore-desyncs": {
+			"name": "Ignore Desyncs",
+			"description": "If the replay desyncs and no re-timing fixes it, count every jump before the desync instead of stopping. Jumps after it aren't counted, and the result says where it desynced.",
+			"type": "bool",
+			"default": false
 		},
 		"max-shift": {
 			"name": "Max Shift (frames)",
@@ -104,6 +110,26 @@
 			"description": "Extra folders to search for macros, separated by ;",
 			"type": "string",
 			"default": ""
+		},
+		"recorder-format": {
+			"name": "Recorded Macro Format",
+			"description": "File format for macros made with Record Macro. They're saved in this mod's macros/recorded folder, and also become the level's run for Count, Replay and Render.",
+			"type": "string",
+			"one-of": [
+				"GDR2",
+				"GDR",
+				"GDR JSON",
+				"Silicate"
+			],
+			"default": "GDR2"
+		},
+		"macro-converter": {
+			"name": "Macro Converter",
+			"description": "Convert a macro between GDR2, GDR, GDR JSON and Silicate (.slc). Works from anywhere, also outside levels.",
+			"type": "button",
+			"buttons": {
+				"open": "Open Converter"
+			}
 		},
 		"hud-title": {
 			"name": "Frame Window HUD",

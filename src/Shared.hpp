@@ -178,6 +178,8 @@ namespace fpc {
     int windowSound(Result const& r);
 
     // ---- recorder ----
+    // a handleButton call happening right now, as an input (tick + sub-tick)
+    Input inputNow(bool down, int button, bool isPlayer1);
     void recorderBeginAttempt(PlayLayer* pl);
     void recorderInput(bool down, int button, bool isPlayer1);
     void recorderEndAttempt(PlayLayer* pl, bool completed);

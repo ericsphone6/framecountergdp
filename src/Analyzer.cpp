@@ -239,29 +239,53 @@ namespace fpc {
 
     PathSample Analyzer::sample(PlayLayer* pl) const {
         PathSample s;
+        auto state = [](PlayerObject* p) -> uint16_t {
+            uint16_t b = 0;
+            int i = 0;
+            for (bool f : {p->m_isUpsideDown, p->m_isShip, p->m_isBall, p->m_isBird, p->m_isDart, p->m_isRobot,
+                     p->m_isSpider, p->m_isSwing, p->m_isOnGround, p->m_isSideways, p->m_isGoingLeft, p->m_isDashing}) {
+                if (f) b |= static_cast<uint16_t>(1u << i);
+                i++;
+            }
+            return b;
+        };
         if (auto* p = pl->m_player1) {
             auto pos = p->getPosition();
             s.x1 = pos.x;
             s.y1 = pos.y;
             s.vy1 = static_cast<float>(p->m_yVelocity);
+            s.vx1 = static_cast<float>(p->m_platformerXVelocity);
+            s.speed1 = p->m_playerSpeed;
+            s.size1 = p->m_vehicleSize;
+            s.state1 = state(p);
         }
         s.dual = pl->m_gameState.m_isDualMode;
         if (s.dual && pl->m_player2) {
-            auto pos = pl->m_player2->getPosition();
+            auto* p = pl->m_player2;
+            auto pos = p->getPosition();
             s.x2 = pos.x;
             s.y2 = pos.y;
-            s.vy2 = static_cast<float>(pl->m_player2->m_yVelocity);
+            s.vy2 = static_cast<float>(p->m_yVelocity);
+            s.vx2 = static_cast<float>(p->m_platformerXVelocity);
+            s.speed2 = p->m_playerSpeed;
+            s.size2 = p->m_vehicleSize;
+            s.state2 = state(p);
         }
         s.valid = true;
         return s;
     }
 
     bool Analyzer::matches(PathSample const& a, PathSample const& b) const {
-        constexpr float eps = 0.01f;
+        // the same run in the same engine gives the same floats: keep this tight, so a
+        // shifted run only counts as "back on the recorded run" when it really is
+        constexpr float eps = 0.001f;
+        auto same = [](float x, float y) { return std::fabs(x - y) <= eps; };
         if (!a.valid || !b.valid || a.dual != b.dual) return false;
-        if (std::fabs(a.x1 - b.x1) > eps || std::fabs(a.y1 - b.y1) > eps || std::fabs(a.vy1 - b.vy1) > eps) return false;
+        if (!same(a.x1, b.x1) || !same(a.y1, b.y1) || !same(a.vy1, b.vy1) || !same(a.vx1, b.vx1)) return false;
+        if (a.state1 != b.state1 || !same(a.speed1, b.speed1) || !same(a.size1, b.size1)) return false;
         if (a.dual) {
-            if (std::fabs(a.x2 - b.x2) > eps || std::fabs(a.y2 - b.y2) > eps || std::fabs(a.vy2 - b.vy2) > eps) return false;
+            if (!same(a.x2, b.x2) || !same(a.y2, b.y2) || !same(a.vy2, b.vy2) || !same(a.vx2, b.vx2)) return false;
+            if (a.state2 != b.state2 || !same(a.speed2, b.speed2) || !same(a.size2, b.size2)) return false;
         }
         return true;
     }
@@ -334,17 +358,25 @@ namespace fpc {
         m_key = levelKey(pl);
         g().attemptActive = false; // the paused attempt isn't a run anymore
 
-        m_preset = settingString("accuracy");
+        m_preset = settingString("count-accuracy");
         if (m_preset == "Fast") {
-            m_iterations = 3;
+            m_iterations = 4;
             m_horizon = 120;
-        } else if (m_preset == "Absolute") {
-            m_iterations = 10;
-            m_horizon = 360;
+            m_convNeed = 2;
+            m_lookAhead = 0;
+        } else if (m_preset == "Normal") {
+            m_iterations = 8;
+            m_horizon = 600;
+            m_convNeed = 3;
+            m_lookAhead = 2;
         } else {
-            m_preset = "Normal";
-            m_iterations = 6;
-            m_horizon = 180;
+            // Absolute: a shifted jump only survives if its run gets back onto the recorded
+            // one, or makes it to the end of the run, with every later input played as recorded
+            m_preset = "Absolute";
+            m_iterations = 12;
+            m_horizon = 0;
+            m_convNeed = 4;
+            m_lookAhead = 0;
         }
         m_maxShift = static_cast<int>(std::clamp<int64_t>(settingInt("max-shift"), 1, 64));
         m_cbfMaxWindow = static_cast<int>(std::clamp<int64_t>(settingInt("cbf-max-window"), 0, 64));
@@ -363,6 +395,8 @@ namespace fpc {
         m_cur = 0;
         m_set = {};
         m_repairs = 0;
+        m_desyncAt = 0;
+        m_ignoreDesyncs = settingBool("ignore-desyncs");
         m_rollIdx = -1;
         m_roll = {};
         m_snap = {};
@@ -441,7 +475,7 @@ namespace fpc {
 
     void Analyzer::finish(PlayLayer* pl) {
         m_set.captureEnd = m_captureEnd;
-        m_set.completed = m_rec.completed;
+        m_set.completed = m_rec.completed && m_desyncAt == 0;
         m_set.preset = m_preset;
         saveResults(m_key, m_set);
         saveTrajectories(m_key, m_set);
@@ -456,6 +490,13 @@ namespace fpc {
         auto msg = fmt::format("Counted {} jumps: {} frame perfect{}, {} CBF frame perfect{}{}", m_set.results.size(), fp,
             fp == 1 ? "" : "s", cbf, cbf == 1 ? "" : "s",
             desync > 0 ? fmt::format(" ({} skipped)", desync) : std::string());
+        if (m_desyncAt > 0) {
+            size_t after = std::count_if(m_inputs.begin(), m_inputs.end(), [this](Input const& in) {
+                return in.button == 1 && in.down && in.tick + 2 > m_captureEnd;
+            });
+            msg += fmt::format(". The replay desynced at tick {} ({:.0f}%), {} jump{} after it weren't counted", m_desyncAt,
+                m_rec.endTick ? 100.f * m_desyncAt / m_rec.endTick : 0.f, after, after == 1 ? "" : "s");
+        }
         if (m_fullReplays > 0 && m_rewind != Rewind::Full) {
             log::info("{} jumps were re-simulated from the start (moving objects didn't rewind exactly)", m_fullReplays);
         }
@@ -558,7 +599,7 @@ namespace fpc {
                 bool match = pathOk && (!m_worldReliable || g().worldHash == this->hashAt(t));
                 if (t >= m_convFrom) {
                     if (match) {
-                        if (++m_conv >= 2) {
+                        if (++m_conv >= m_convNeed) {
                             m_legDone = true; // back on the recorded path: the rest plays out the same
                             m_legOk = true;
                             break;
@@ -647,6 +688,7 @@ namespace fpc {
                     m_repairPos++;
                     if (m_repairPos >= m_repairCands.size()) {
                         auto tick = m_repairDeath;
+                        if (this->endAtDesync(pl, tick)) return 0;
                         float pct = m_rec.endTick ? 100.f * tick / m_rec.endTick : 0.f;
                         this->cancel(pl, fmt::format("the replay desynced at tick {} (~{:.0f}% of the run). "
                             "Turn off bots / TPS bypass / physics mods and record again.", tick, pct), false);
@@ -732,12 +774,23 @@ namespace fpc {
             return;
         }
         if (m_rollIdx < 0 || !m_roll.valid() || m_repairs >= 64) {
+            if (this->endAtDesync(pl, d)) return;
             this->cancel(pl, fmt::format("the replay desynced at tick {}. Turn off bots / TPS bypass / physics mods "
                 "and record again.", d), false);
             return;
         }
         m_repairDeath = d;
         this->beginRepair(pl);
+    }
+
+    bool Analyzer::endAtDesync(PlayLayer* pl, uint32_t tick) {
+        if (!m_ignoreDesyncs) return false;
+        // the run is what was captured before the desync: count those jumps, skip the rest
+        m_desyncAt = tick;
+        m_captureEnd = tick > 2 ? tick - 2 : 0;
+        log::warn("Replay desynced at tick {}: counting the jumps before it (Ignore Desyncs)", tick);
+        this->finishCapture(pl);
+        return true;
     }
 
     // The death is almost always caused by the newest input: try other sub-tick timings
@@ -874,7 +927,20 @@ namespace fpc {
         m_legPath.clear();
         uint32_t pressTick = std::max(tg.T, m_ov.tick);
         m_convFrom = pressTick + 1;
-        m_legEnd = std::min<uint32_t>(m_captureEnd, pressTick + m_horizon);
+        if (m_horizon == 0) {
+            m_legEnd = m_captureEnd; // run it out
+        } else {
+            uint32_t end = pressTick + m_horizon;
+            // and past the player's next few presses: a shift that only fails on a later click still fails
+            int seen = 0;
+            for (size_t i = tg.idx + 1; i < m_inputs.size() && seen < m_lookAhead; i++) {
+                auto const& o = m_inputs[i];
+                if (o.p1 != m_inputs[tg.idx].p1 || !o.down) continue;
+                seen++;
+                end = std::max<uint32_t>(end, o.tick + 60);
+            }
+            m_legEnd = std::min<uint32_t>(m_captureEnd, end);
+        }
         m_conv = 0;
         m_legDone = false;
         m_legOk = false;

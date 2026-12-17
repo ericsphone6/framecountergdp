@@ -1,5 +1,6 @@
 #include "Analyzer.hpp"
 #include "Playback.hpp"
+#include "MacroRecorder.hpp"
 #include "Render.hpp"
 
 #include <Geode/binding/FMODAudioEngine.hpp>
@@ -166,6 +167,13 @@ namespace fpc {
                 this->addChild(lbl);
             }
 
+            m_recLabel = CCLabelBMFont::create("", "bigFont.fnt");
+            m_recLabel->setAnchorPoint({1.f, 1.f});
+            m_recLabel->setScale(0.4f);
+            m_recLabel->setColor({255, 70, 70});
+            m_recLabel->setVisible(false);
+            this->addChild(m_recLabel);
+
             m_progress = CCLabelBMFont::create("", "bigFont.fnt");
             m_progress->setScale(0.33f);
             m_progress->setColor({120, 220, 255});
@@ -192,6 +200,17 @@ namespace fpc {
             if (G.markersDirty) {
                 this->rebuildBands();
                 m_resync = true;
+            }
+
+            // macro recorder: REC in the top-right corner
+            bool rec = macrorec::active();
+            m_recLabel->setVisible(rec);
+            if (rec) {
+                m_recTime += dt;
+                auto win = CCDirector::get()->getWinSize();
+                m_recLabel->setPosition({win.width - 6.f, win.height - 6.f});
+                m_recLabel->setString(fmt::format("REC  {} inputs", macrorec::inputCount()).c_str());
+                m_recLabel->setOpacity(static_cast<GLubyte>(170.f + 85.f * std::cos(m_recTime * 4.f)));
             }
 
             this->updateHitborders();
@@ -703,6 +722,8 @@ namespace fpc {
         double m_precisionCbf = 0.0;
 
         CCLabelBMFont* m_progress = nullptr;
+        CCLabelBMFont* m_recLabel = nullptr;
+        float m_recTime = 0.f;
         CCNode* m_bands = nullptr;
         CCDrawNode* m_trajDraw = nullptr;
         CCDrawNode* m_pathDraw = nullptr;

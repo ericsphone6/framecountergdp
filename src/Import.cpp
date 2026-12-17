@@ -61,8 +61,10 @@ namespace fpc {
         m.bot = rep.botInfo.name;
         m.levelId = rep.levelInfo.id;
         m.levelName = rep.levelInfo.name;
+        m.rawFps = rep.framerate > 0 ? rep.framerate : 240.0;
         for (auto const& in : rep.inputs) {
             m.rec.inputs.push_back(toInput(static_cast<double>(in.frame), rep.framerate, in.button, in.player2, in.down));
+            m.raw.push_back({static_cast<double>(in.frame), in.button >= 1 && in.button <= 3 ? in.button : 1, in.player2, in.down});
         }
         finishRecording(m);
         return geode::Ok(std::move(m));
@@ -105,7 +107,9 @@ namespace fpc {
             bool p2 = in.contains("2p") && flag(in["2p"]);
             bool down = in.contains("down") && flag(in["down"]);
             m.rec.inputs.push_back(toInput(num(in["frame"]), m.fps, btn, p2, down));
+            m.raw.push_back({num(in["frame"]), btn >= 1 && btn <= 3 ? btn : 1, p2, down});
         }
+        m.rawFps = m.fps > 0 ? m.fps : 240.0;
         finishRecording(m);
         return geode::Ok(std::move(m));
     }

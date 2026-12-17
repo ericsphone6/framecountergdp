@@ -1,3 +1,13 @@
+# 1.9.0
+- Macro Recorder: Record Macro in the counter menu records your play like a bot (REC shows in the corner). Practice mode works: checkpoints rewind the macro and save the player's full physics state, so it still plays back from the start. Beat the level (or Stop & Save) and it becomes the level's run and a macro file (GDR2 by default, Recorded Macro Format setting)
+- More accurate counting:
+  - New default Accuracy: Absolute. A shifted jump only counts as surviving if its run gets back onto the recorded run or reaches the end, with every later click played as recorded (before, staying alive 0.75 s was enough)
+  - "Back on the recorded run" now also checks gravity, game mode, ground, size, speed and horizontal speed, at 0.001 precision, for 4 ticks in a row
+  - CBF edges found to 1/4096 of a frame
+  - Normal now waits 2.5 s and the player's next two clicks; Fast 0.5 s
+- Macro Converter: convert any macro the counter reads (GDR2, GDR, GDR JSON, Silicate SLC2/SLC3) to GDR2, GDR, GDR JSON or Silicate (.slc). Also exports this level's recorded run. Open it from the counter menu (Convert Macro) or the mod settings, also outside levels
+- Ignore Desyncs (Counting settings): if the replay desyncs, count every jump before the desync instead of stopping
+
 # 1.8.0
 - Silicate macros (.slc, both SLC2 and SLC3): import them, and they're found automatically in Silicate's folder. Silicate macros don't store the level, so auto-detect loads one named exactly like the level; Find Macros also lists ones with the level name in the file name
 - Supports TPS changes partway through a macro, and macros that start with a restart

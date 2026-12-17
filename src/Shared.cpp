@@ -425,10 +425,8 @@ namespace fpc {
         G.attemptActive = pl && !pl->m_isPracticeMode && !G.playbackActive && settingBool("record-attempts");
     }
 
-    void recorderInput(bool down, int button, bool isPlayer1) {
+    Input inputNow(bool down, int button, bool isPlayer1) {
         auto& G = g();
-        if (!G.attemptActive || G.attemptEnded) return;
-
         Input in;
         in.down = down;
         in.button = button;
@@ -447,7 +445,13 @@ namespace fpc {
             in.tick = G.tick + 1;
             in.frac = 0.f;
         }
-        G.attempt.inputs.push_back(in);
+        return in;
+    }
+
+    void recorderInput(bool down, int button, bool isPlayer1) {
+        auto& G = g();
+        if (!G.attemptActive || G.attemptEnded) return;
+        G.attempt.inputs.push_back(inputNow(down, button, isPlayer1));
     }
 
     void recorderEndAttempt(PlayLayer* pl, bool completed) {

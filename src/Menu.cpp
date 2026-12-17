@@ -2,6 +2,7 @@
 
 #include "Analyzer.hpp"
 #include "Import.hpp"
+#include "MacroRecorder.hpp"
 #include "MacroScan.hpp"
 #include "Playback.hpp"
 #include "Render.hpp"
@@ -206,6 +207,8 @@ namespace fpc {
 
             if (an.running()) {
                 body = an.progressText();
+            } else if (macrorec::active()) {
+                body = macrorec::statusText();
             } else if (render::active()) {
                 body = render::statusText() + "\n" + pb.statusText();
             } else if (pb.active() || pb.pending()) {
@@ -227,7 +230,8 @@ namespace fpc {
                 }
                 body += "\nCount: tests every jump. Replay: plays the run with the HUD, rings and trajectories "
                         "(safe mode). Render: records the replay to an .mp4 with ffmpeg (Windows / macOS). "
-                        "Import / Find Macros: load a GDR macro (.gdr2 / .gdr / .gdr.json).";
+                        "Record Macro: record your play like a bot. "
+                        "Import / Find Macros: load a GDR or Silicate macro.";
                 if (render::busy()) body += "\n\n" + render::statusText();
             }
             m_info->setString(body.c_str());
@@ -235,6 +239,9 @@ namespace fpc {
             m_buttons->removeAllChildren();
             if (an.running()) {
                 this->addButton("Stop Counting", menu_selector(CounterPopup::onStopCount), true);
+            } else if (macrorec::active()) {
+                this->addButton("Stop & Save", menu_selector(CounterPopup::onStopRecordSave), true);
+                this->addButton("Discard", menu_selector(CounterPopup::onStopRecordDiscard), true);
             } else if (render::active()) {
                 this->addButton("Stop Render", menu_selector(CounterPopup::onStopRender), true);
             } else if (pb.active() || pb.pending()) {
@@ -244,11 +251,13 @@ namespace fpc {
                 this->addButton("Replay", menu_selector(CounterPopup::onReplay), have);
                 this->addButton("Render", menu_selector(CounterPopup::onRender), have && render::supported() && !render::busy());
                 this->addButton("Import Macro", menu_selector(CounterPopup::onImport), true);
+                this->addButton("Record Macro", menu_selector(CounterPopup::onRecord), !render::busy());
             }
             m_buttons->updateLayout();
 
             m_extra->removeAllChildren();
             this->addButton("Find Macros", menu_selector(CounterPopup::onFindMacros), true, m_extra, 0.55f, "GJ_button_02.png");
+            this->addButton("Convert Macro", menu_selector(CounterPopup::onConvert), true, m_extra, 0.55f, "GJ_button_02.png");
             this->addButton("Edit Bands", menu_selector(CounterPopup::onEditBands), true, m_extra, 0.55f, "GJ_button_02.png");
             if (render::supported()) {
                 this->addButton("Renders Folder", menu_selector(CounterPopup::onOpenRenders), true, m_extra, 0.55f, "GJ_button_02.png");
@@ -287,6 +296,30 @@ namespace fpc {
             auto* btn = CCMenuItemSpriteExtra::create(spr, this, sel);
             btn->setEnabled(enabled);
             (menu ? menu : m_buttons)->addChild(btn);
+        }
+
+        void onRecord(CCObject*) {
+            auto* pl = PlayLayer::get();
+            if (!pl) return;
+            macrorec::start(pl);
+            Notification::create("Frame Perfect Counter: recording a macro. Beat the level (practice works) to save it.",
+                NotificationIcon::Info, 3.f)->show();
+            this->onClose(nullptr);
+            resumeLevel();
+        }
+
+        void onStopRecordSave(CCObject*) {
+            macrorec::stop(PlayLayer::get(), true);
+            this->refresh();
+        }
+
+        void onStopRecordDiscard(CCObject*) {
+            macrorec::stop(PlayLayer::get(), false, "discarded");
+            this->refresh();
+        }
+
+        void onConvert(CCObject*) {
+            openConverter();
         }
 
         void onEditBands(CCObject*) {

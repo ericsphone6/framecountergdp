@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MacroWriters.hpp"
 #include "Shared.hpp"
 
 #include <span>
@@ -8,6 +9,8 @@ namespace fpc {
 
     struct ImportedMacro {
         Recording rec;
+        std::vector<RawInput> raw; // for converting to other formats without losing precision
+        double rawFps = 240.0;
         std::string format;
         std::string bot;
         double fps = 240.0;
@@ -26,6 +29,17 @@ namespace fpc {
     geode::Result<ImportedMacro, std::string> importSlc(std::span<uint8_t const> data); // SlcImport.cpp
 
     geode::Result<ImportedMacro, std::string> importMacroFile(std::string const& pathUtf8);
+
+    // ---- converter (Convert.cpp) ----
+    enum class MacroFormat { Gdr2, GdrBinary, GdrJson, Slc };
+    char const* formatName(MacroFormat f);
+    char const* formatExtension(MacroFormat f); // with the dot
+    geode::Result<std::vector<uint8_t>, std::string> exportMacro(ImportedMacro const& m, MacroFormat f);
+    // this level's saved run as a macro (240 TPS)
+    ImportedMacro macroFromRun(Recording const& rec, PlayLayer* pl);
+    // Popup: pick a macro (or this level's run) and save it in another format.
+    // Works anywhere, also outside levels (from the mod settings).
+    void openConverter();
 
     // Makes an imported macro this level's run, with a notification
     void useMacro(PlayLayer* pl, ImportedMacro const& m, std::string const& fileName, std::string const& prefix = "Imported");

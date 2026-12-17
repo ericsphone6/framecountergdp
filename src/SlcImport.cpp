@@ -260,6 +260,13 @@ namespace fpc {
         m.bot = "Silicate";
         m.fps = tps;
 
+        // the macro's own frames for converting: at its highest TPS, so nothing is lost
+        double maxTps = tps;
+        for (size_t i = start; i < actions.size(); i++) {
+            if (actions[i].type == 7 && actions[i].tps > maxTps && actions[i].tps < 100000.0) maxTps = actions[i].tps;
+        }
+        m.rawFps = maxTps;
+
         // frames -> 240 TPS frames, through any TPS changes
         double curTps = tps;
         uint64_t segFrame = start > 0 ? actions[start - 1].frame : 0;
@@ -281,6 +288,7 @@ namespace fpc {
             }
             if (a.type < 1 || a.type > 3) continue; // deaths, bugpoints
             m.rec.inputs.push_back(toInput(at240, 240.0, a.type, a.p2, a.down));
+            m.raw.push_back({at240 * maxTps / 240.0, a.type, a.p2, a.down});
         }
         finishRecording(m);
         return geode::Ok(std::move(m));

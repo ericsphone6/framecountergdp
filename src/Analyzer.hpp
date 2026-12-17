@@ -51,6 +51,10 @@ namespace fpc {
     struct PathSample {
         float x1 = 0, y1 = 0, vy1 = 0;
         float x2 = 0, y2 = 0, vy2 = 0;
+        // the rest of the player state a shifted run must also be back to before it
+        // counts as the recorded run again: gravity, game mode, ground, size, speed
+        float vx1 = 0, vx2 = 0, speed1 = 0, speed2 = 0, size1 = 0, size2 = 0;
+        uint16_t state1 = 0, state2 = 0;
         bool dual = false;
         bool valid = false;
     };
@@ -143,6 +147,8 @@ namespace fpc {
         void finishCapture(PlayLayer* pl);
         void onCaptureDeath(PlayLayer* pl);
         void beginRepair(PlayLayer* pl);
+        // Ignore Desyncs: count the jumps before `tick` instead of stopping
+        bool endAtDesync(PlayLayer* pl, uint32_t tick);
         void startRepairLeg(PlayLayer* pl);
 
         void beginJob(PlayLayer* pl);
@@ -175,6 +181,8 @@ namespace fpc {
         // repair
         int m_repairIdx = -1;
         uint32_t m_repairDeath = 0;
+        uint32_t m_desyncAt = 0;      // Ignore Desyncs: where the run desynced (0 = it didn't)
+        bool m_ignoreDesyncs = false;
         std::vector<double> m_repairCands;
         size_t m_repairPos = 0;
         int m_repairs = 0;
@@ -210,7 +218,9 @@ namespace fpc {
 
         // settings for this run
         int m_iterations = 6;
-        uint32_t m_horizon = 180;
+        uint32_t m_horizon = 180;   // a shifted run that lives this long counts as surviving (0 = run it out)
+        int m_convNeed = 2;         // ticks in a row back on the recorded path to count as converged
+        int m_lookAhead = 0;        // also play this many of the player's next presses before accepting
         int m_maxShift = 12;
         int m_cbfMaxWindow = 2;
         Rewind m_rewind = Rewind::Auto;

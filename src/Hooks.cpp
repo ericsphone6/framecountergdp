@@ -1,4 +1,6 @@
 #include "Analyzer.hpp"
+#include "Import.hpp"
+#include "MacroRecorder.hpp"
 #include "MacroScan.hpp"
 #include "Menu.hpp"
 #include "Playback.hpp"
@@ -148,6 +150,7 @@ class $modify(FPCBaseLayer, GJBaseGameLayer) {
             if (!G.injecting) return; // your own clicks don't count while a replay runs
         } else {
             fpc::recorderInput(down, button, isPlayer1);
+            fpc::macrorec::onInput(down, button, isPlayer1);
         }
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
     }
@@ -196,7 +199,20 @@ class $modify(FPCPlayLayer, PlayLayer) {
         PlayLayer::resetLevel();
         G.tick = 0;
         G.split = {};
-        if (!counting && !replayReset) fpc::recorderBeginAttempt(this);
+        if (!counting && !replayReset) {
+            fpc::recorderBeginAttempt(this);
+            fpc::macrorec::afterReset(this); // a checkpoint respawn puts the tick back
+        }
+    }
+
+    void storeCheckpoint(CheckpointObject* checkpoint) {
+        PlayLayer::storeCheckpoint(checkpoint);
+        if (!Analyzer::get().running() && !fpc::g().restoring) fpc::macrorec::onCheckpointStored(this, checkpoint);
+    }
+
+    void loadFromCheckpoint(CheckpointObject* checkpoint) {
+        PlayLayer::loadFromCheckpoint(checkpoint);
+        if (!Analyzer::get().running() && !fpc::g().restoring) fpc::macrorec::onCheckpointLoaded(this, checkpoint);
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
@@ -225,6 +241,7 @@ class $modify(FPCPlayLayer, PlayLayer) {
             return;
         }
         fpc::recorderEndAttempt(this, true);
+        fpc::macrorec::onComplete(this); // a recorded macro is saved when the level is beaten
         PlayLayer::levelComplete();
     }
 
@@ -255,6 +272,7 @@ class $modify(FPCPlayLayer, PlayLayer) {
         auto& an = Analyzer::get();
         if (an.running()) an.cancel(this, "left the level, counting stopped", true);
         fpc::Playback::get().onQuit(this);
+        fpc::macrorec::onQuit(this);
         fpc::g().pendingReset = false;
         fpc::overlayDetach();
         PlayLayer::onQuit();
@@ -442,6 +460,12 @@ $on_mod(Loaded) {
     };
     listenForSettingChanges<std::string>("hud-bands", bands);
     listenForSettingChanges<std::string>("cbf-bands", bands);
+
+    // "Macro Converter" row in the mod settings (works outside levels too)
+    ButtonSettingPressedEventV3(Mod::get(), "macro-converter").listen([](std::string_view) {
+        fpc::openConverter();
+        return true;
+    }).leak();
 
     // "Band Editor" row in the mod settings
     ButtonSettingPressedEventV3(Mod::get(), "band-editor").listen([](std::string_view button) {

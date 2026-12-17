@@ -37,6 +37,8 @@ Clear the text to get the default back. **CBF Bands** works the same way with su
 Needs the ffmpeg program. Windows: put **ffmpeg.exe** in this mod's config folder or next to GeometryDash.exe (or set **ffmpeg Path**). macOS: `brew install ffmpeg`. Then press **Render** in the counter menu. Videos are saved in the **Renders Folder**.
 
 ## Macros
+**Record Macro** (counter menu) records your play like a bot, practice mode included. Beat the level and it's saved as the level's run and as a macro file in the mod's macros/recorded folder.
+**Convert Macro** turns any supported macro into GDR2, GDR, GDR JSON or Silicate (.slc).
 Macros recorded on the level you open are found automatically (Auto-Detect Macros). **Find Macros** in the counter menu lists them all. Supported: GDR2 (.gdr2), GDR (.gdr, .gdr.json) and Silicate (.slc). Drop macros in the mod's **macros** folder, or add your bot's folder in **Macro Folders**.
 
 ## Tips
