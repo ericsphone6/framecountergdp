@@ -1,3 +1,7 @@
+# 1.2.2
+- Fix the macOS build (it linked against a volume function GD doesn't export on Mac)
+- Fix builds when the source files are at the top of the repo instead of in src
+
 # 1.2.1
 - Keybind: the menu now opens even when the pause menu appears a frame late (or not at all)
 - Keybind presses are written to the Geode log, to help find problems

@@ -400,8 +400,9 @@ namespace fpc {
         if (m_muted) return;
         auto* fmod = FMODAudioEngine::sharedEngine();
         if (!fmod) return;
-        m_stats.music = fmod->getBackgroundMusicVolume();
-        m_stats.sfx = fmod->getEffectsVolume();
+        // read the fields: getEffectsVolume() has no macOS binding in GD 2.2091
+        m_stats.music = fmod->m_musicVolume;
+        m_stats.sfx = fmod->m_sfxVolume;
         fmod->setBackgroundMusicVolume(0.f);
         fmod->setEffectsVolume(0.f);
         m_muted = true;

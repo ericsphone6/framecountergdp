@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.2.1",
+	"version": "v1.2.2",
 	"developer": "solargd",
 	"description": "Auto-counts the frame window of every jump: frame perfects and CBF frame perfects.",
 	"tags": [
