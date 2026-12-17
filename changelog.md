@@ -1,3 +1,8 @@
+# 1.5.0
+- Render: record a replay (intro card included) to an .mp4 with ffmpeg, on Windows and macOS. Every frame steps the game exactly 1/fps, so the video is smooth. The level's song and the bell/ding sounds are mixed in. Settings: resolution, frame rate, quality, audio, ffmpeg path.
+- Editable HUD bands: set the counter's rows yourself (frame ranges, labels and colors), and the CBF bands too. Windows that fit no band aren't counted.
+- Menu: Render, Stop Render, Renders Folder and Edit Bands buttons
+
 # 1.4.0
 - New look, matching frame window counter videos:
   - Counter rows per window tier (9-12, 7-8, 5-6, 4, 3, 2, 1 frames), each in its own color, counting up as you pass them

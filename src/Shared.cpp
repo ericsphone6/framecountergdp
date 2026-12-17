@@ -1,6 +1,8 @@
 #include "Analyzer.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <iterator>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -222,46 +224,156 @@ namespace fpc {
 
     // ------------------------------------------------------------ display helpers
 
-    int windowTier(Result const& r) {
-        if (r.desync || r.window > kMaxCountedWindow) return -1;
-        if (r.window >= 9) return 0;
-        if (r.window >= 7) return 1;
-        if (r.window >= 5) return 2;
-        if (r.window == 4) return 3;
-        if (r.window == 3) return 4;
-        if (r.window == 2) return 5;
-        return 6; // 0-1 frames
+    // ------------------------------------------------------------ HUD bands
+
+    static constexpr cocos2d::ccColor3B kPalette[] = {
+        {122, 118, 250}, {110, 195, 245}, {130, 230, 135}, {245, 245, 245},
+        {245, 240, 110}, {245, 180, 65}, {245, 95, 75}, {255, 64, 255},
+    };
+
+    static cocos2d::ccColor3B boost(cocos2d::ccColor3B c) {
+        // push the color away from grey: the rings read better saturated
+        float grey = (c.r + c.g + c.b) / 3.f;
+        auto ch = [grey](GLubyte v) {
+            return static_cast<GLubyte>(std::clamp(grey + (static_cast<float>(v) - grey) * 2.f, 0.f, 255.f));
+        };
+        return {ch(c.r), ch(c.g), ch(c.b)};
     }
 
-    char const* tierName(int tier) {
-        static constexpr char const* names[kTierCount] = {"9-12", "7-8", "5-6", "4", "3", "2", "1"};
-        return tier >= 0 && tier < kTierCount ? names[tier] : "";
+    static std::string trim(std::string s) {
+        while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.erase(s.begin());
+        while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.pop_back();
+        return s;
+    }
+
+    std::vector<Band> parseBands(std::string const& text, bool cbf) {
+        std::vector<Band> out;
+        size_t pos = 0;
+        while (pos <= text.size()) {
+            size_t comma = text.find(',', pos);
+            if (comma == std::string::npos) comma = text.size();
+            std::string entry = text.substr(pos, comma - pos);
+            pos = comma + 1;
+
+            Band band;
+            bool hasColor = false;
+            // "#RRGGBB" anywhere in the entry
+            if (auto hash = entry.find('#'); hash != std::string::npos && hash + 7 <= entry.size()) {
+                std::string hex = entry.substr(hash + 1, 6);
+                bool ok = std::all_of(hex.begin(), hex.end(), [](char c) { return std::isxdigit(static_cast<unsigned char>(c)); });
+                if (ok) {
+                    auto v = std::strtoul(hex.c_str(), nullptr, 16);
+                    band.color = {static_cast<GLubyte>(v >> 16), static_cast<GLubyte>(v >> 8), static_cast<GLubyte>(v)};
+                    hasColor = true;
+                    entry.erase(hash, 7);
+                }
+            }
+            std::string label;
+            if (auto eq = entry.find('='); eq != std::string::npos) {
+                label = trim(entry.substr(eq + 1));
+                entry = entry.substr(0, eq);
+            }
+            std::string range = trim(entry);
+            if (range.empty()) continue;
+
+            char* endp = nullptr;
+            double lo = std::strtod(range.c_str(), &endp);
+            if (endp == range.c_str() || lo < 0.0) continue;
+            std::string rest = trim(std::string(endp));
+            double hi = lo;
+            if (rest == "+") {
+                hi = 1e9;
+            } else if (!rest.empty() && rest.front() == '-') {
+                std::string second = trim(rest.substr(1));
+                char* end2 = nullptr;
+                hi = std::strtod(second.c_str(), &end2);
+                if (end2 == second.c_str() || !trim(std::string(end2)).empty() || hi < lo) continue;
+            } else if (!rest.empty()) {
+                continue;
+            } else if (cbf) {
+                continue; // a CBF band needs a range
+            }
+            band.lo = lo;
+            band.hi = hi;
+            band.label = label.empty() ? range : label;
+            if (!hasColor) band.color = kPalette[out.size() % std::size(kPalette)];
+            band.ring = boost(band.color);
+            out.push_back(band);
+            if (out.size() >= 16) break;
+        }
+        return out;
+    }
+
+    static constexpr char const* kDefaultFrameBands =
+        "9-12 #7A76FA, 7-8 #6EC3F5, 5-6 #82E687, 4 #F5F5F5, 3 #F5F06E, 2 #F5B441, 0-1=1 #F55F4B";
+    static constexpr char const* kDefaultCbfBands =
+        "0-0.25=<0.25 #FF40FF, 0.25-0.5 #FF288C, 0.5-0.75 #F55F4B, 0.75-1 #F5B441, 1-1.5 #F5F06E, 1.5-2 #82E687, "
+        "2+ #6EC3F5";
+
+    struct BandCache {
+        bool dirty = true;
+        int version = 0;
+        std::vector<Band> frames;
+        std::vector<Band> cbf;
+        int maxWindow = 12;
+    };
+
+    static BandCache& bandCache() {
+        static BandCache cache;
+        if (cache.dirty) {
+            cache.dirty = false;
+            cache.version++;
+            cache.frames = parseBands(settingString("hud-bands"), false);
+            if (cache.frames.empty()) cache.frames = parseBands(kDefaultFrameBands, false);
+            cache.cbf = parseBands(settingString("cbf-bands"), true);
+            if (cache.cbf.empty()) cache.cbf = parseBands(kDefaultCbfBands, true);
+            double top = 0.0;
+            for (auto const& b : cache.frames) top = std::max(top, b.hi);
+            cache.maxWindow = static_cast<int>(std::min(top, 1000.0));
+        }
+        return cache;
+    }
+
+    std::vector<Band> const& frameBands() { return bandCache().frames; }
+    std::vector<Band> const& cbfBands() { return bandCache().cbf; }
+    void bandsChanged() { bandCache().dirty = true; }
+    int bandsVersion() { return bandCache().version; }
+    int tierCount() { return static_cast<int>(frameBands().size()); }
+    int maxCountedWindow() { return bandCache().maxWindow; }
+
+    int windowTier(Result const& r) {
+        if (r.desync) return -1;
+        auto const& bands = frameBands();
+        double w = std::max(r.window, 0);
+        for (size_t i = 0; i < bands.size(); i++) {
+            if (w >= bands[i].lo && w <= bands[i].hi) return static_cast<int>(i);
+        }
+        return -1;
+    }
+
+    int cbfBandOf(Result const& r) {
+        if (r.desync || !r.cbf) return -1;
+        auto const& bands = cbfBands();
+        double w = r.cbfWidth;
+        for (size_t i = 0; i < bands.size(); i++) {
+            if (w >= bands[i].lo && (w < bands[i].hi || bands[i].hi == bands[i].lo)) return static_cast<int>(i);
+        }
+        return -1;
+    }
+
+    std::string tierName(int tier) {
+        auto const& bands = frameBands();
+        return tier >= 0 && tier < static_cast<int>(bands.size()) ? bands[tier].label : std::string();
     }
 
     cocos2d::ccColor3B tierTextColor(int tier) {
-        static constexpr cocos2d::ccColor3B colors[kTierCount] = {
-            {122, 118, 250}, // 9-12 periwinkle
-            {110, 195, 245}, // 7-8 sky blue
-            {130, 230, 135}, // 5-6 green
-            {245, 245, 245}, // 4 white
-            {245, 240, 110}, // 3 yellow
-            {245, 180, 65},  // 2 orange
-            {245, 95, 75},   // 1 red
-        };
-        return tier >= 0 && tier < kTierCount ? colors[tier] : cocos2d::ccColor3B{160, 160, 160};
+        auto const& bands = frameBands();
+        return tier >= 0 && tier < static_cast<int>(bands.size()) ? bands[tier].color : cocos2d::ccColor3B{160, 160, 160};
     }
 
     cocos2d::ccColor3B tierRingColor(int tier) {
-        static constexpr cocos2d::ccColor3B colors[kTierCount] = {
-            {30, 70, 255},   // 9-12 blue
-            {0, 225, 250},   // 7-8 cyan
-            {40, 240, 140},  // 5-6 green
-            {240, 240, 240}, // 4 white
-            {255, 235, 40},  // 3 yellow
-            {255, 150, 30},  // 2 orange
-            {255, 55, 55},   // 1 red
-        };
-        return tier >= 0 && tier < kTierCount ? colors[tier] : cocos2d::ccColor3B{150, 150, 150};
+        auto const& bands = frameBands();
+        return tier >= 0 && tier < static_cast<int>(bands.size()) ? bands[tier].ring : cocos2d::ccColor3B{150, 150, 150};
     }
 
     cocos2d::ccColor4F windowColor(Result const& r) {

@@ -27,6 +27,14 @@ Test runs happen in the real game, so move triggers, rotating hazards, spawned g
 - **Bottom-left**: percent and **raw precision** (4 / window for every counted click: 4 frames = 1.00, 2 frames = 2.00, 1 frame = 4.00). Precision is not difficulty.
 - **Replay intro**: the level name, (Precision is not Difficulty) and the run's raw precision.
 
+## Editing the bands
+Mod settings > **Frame Window Bands**: comma separated, top to bottom. Each band is a range (`9-12`, `4`, or `13+`), then optionally `=Label` and a `#RRGGBB` color:
+`9-12 #7A76FA, 7-8 #6EC3F5, 5-6 #82E687, 4 #F5F5F5, 3 #F5F06E, 2 #F5B441, 0-1=1 #F55F4B`
+Clear the text to get the default back. **CBF Bands** works the same way with sub-frame widths (`0.25-0.5`, `2+`).
+
+## Rendering (Windows / macOS)
+Needs the ffmpeg program. Windows: put **ffmpeg.exe** in this mod's config folder or next to GeometryDash.exe (or set **ffmpeg Path**). macOS: `brew install ffmpeg`. Then press **Render** in the counter menu. Videos are saved in the **Renders Folder**.
+
 ## Tips
 - Turn off noclip, replay bots, speedhack, TPS / physics bypass and other physics mods while recording and counting.
 - Practice mode runs aren't recorded.

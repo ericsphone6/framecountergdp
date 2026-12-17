@@ -14,6 +14,8 @@ namespace fpc {
         bool active() const { return m_active; }
         bool pending() const { return m_pending; }
         bool resetting() const { return m_resetting; }
+        bool finished() const { return m_finished; } // reached the end of the level
+        bool died() const { return m_died; }
 
         // Called from the menu (paused): the replay starts on the next unpaused frame
         bool start(PlayLayer* pl, Recording const& rec, std::string& error);

@@ -434,4 +434,10 @@ $on_mod(Loaded) {
     listenForSettingChanges<bool>("show-labels", dirty);
     listenForSettingChanges<int64_t>("ring-max-window", +[](int64_t) { fpc::g().markersDirty = true; });
     listenForSettingChanges<std::string>("hud-position", +[](std::string) { fpc::g().markersDirty = true; });
+    auto bands = +[](std::string) {
+        fpc::bandsChanged();
+        fpc::g().markersDirty = true;
+    };
+    listenForSettingChanges<std::string>("hud-bands", bands);
+    listenForSettingChanges<std::string>("cbf-bands", bands);
 }

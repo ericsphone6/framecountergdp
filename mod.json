@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.4.0",
+	"version": "v1.5.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -64,7 +64,7 @@
 		},
 		"max-shift": {
 			"name": "Max Shift (frames)",
-			"description": "How far (in frames) each jump is moved earlier and later while measuring. 12 measures every window the counter shows (up to 9-12 frames); lower is faster but wider windows stop being counted.",
+			"description": "How far (in frames) each jump is moved earlier and later while measuring. 12 measures every window the default bands show (up to 9-12 frames). Raise it if you add wider bands; lower is faster.",
 			"type": "int",
 			"default": 12,
 			"min": 1,
@@ -109,6 +109,18 @@
 				"Both"
 			],
 			"default": "Frame Windows"
+		},
+		"hud-bands": {
+			"name": "Frame Window Bands",
+			"description": "The counter's rows, top to bottom, separated by commas. Each band is a range of frames (9-12, 4, or 13+ for 13 and up), then optionally =Label and a #RRGGBB color. Example: 9-12 #7A76FA, 7-8, 5-6=40Hz #82E687. Windows that fit no band aren't counted (no ring, no sound). To count windows wider than 12, raise Max Shift too. Clear it to get the default back.",
+			"type": "string",
+			"default": "9-12 #7A76FA, 7-8 #6EC3F5, 5-6 #82E687, 4 #F5F5F5, 3 #F5F06E, 2 #F5B441, 0-1=1 #F55F4B"
+		},
+		"cbf-bands": {
+			"name": "CBF Bands",
+			"description": "Rows for the CBF Bands HUD mode: ranges of measured sub-frame widths (0.25-0.5, or 2+ for 2 and up), with optional =Label and #RRGGBB, separated by commas. Clear it to get the default back.",
+			"type": "string",
+			"default": "0-0.25=<0.25 #FF40FF, 0.25-0.5 #FF288C, 0.5-0.75 #F55F4B, 0.75-1 #F5B441, 1-1.5 #F5F06E, 1.5-2 #82E687, 2+ #6EC3F5"
 		},
 		"hud-position": {
 			"name": "Counter Position",
@@ -165,11 +177,11 @@
 		},
 		"ring-max-window": {
 			"name": "Rings for Windows Up To",
-			"description": "Only put rings (and window bands and trajectories) on clicks whose window is this many frames or less.",
+			"description": "Only put rings (and window bands and trajectories) on clicks whose window is this many frames or less. Clicks outside every HUD band never get one.",
 			"type": "int",
-			"default": 12,
+			"default": 64,
 			"min": 1,
-			"max": 12
+			"max": 64
 		},
 		"show-path": {
 			"name": "Player Path",
@@ -218,6 +230,57 @@
 			"min": 1.0,
 			"max": 15.0
 		},
+		"render-title": {
+			"name": "Render (Windows / macOS)",
+			"description": "Render records a replay to an .mp4 with the ffmpeg program. Windows: put ffmpeg.exe in this mod's config folder or next to GeometryDash.exe. macOS: brew install ffmpeg.",
+			"type": "title"
+		},
+		"render-resolution": {
+			"name": "Resolution",
+			"description": "Size of the video. Window = the game window's own size. Others are scaled from the window (run the game at least that big for a sharp video).",
+			"type": "string",
+			"one-of": [
+				"Window",
+				"1280x720",
+				"1920x1080",
+				"2560x1440",
+				"3840x2160"
+			],
+			"default": "1920x1080"
+		},
+		"render-fps": {
+			"name": "Frame Rate",
+			"description": "Frames per second of the video. The game steps exactly 1/fps per frame while rendering, so the video is smooth even if your PC is slower.",
+			"type": "int",
+			"default": 60,
+			"min": 15,
+			"max": 240
+		},
+		"render-quality": {
+			"name": "Quality (CRF)",
+			"description": "x264 quality: lower is better and bigger. 18 looks near lossless, 23 is ffmpeg's default.",
+			"type": "int",
+			"default": 18,
+			"min": 0,
+			"max": 40
+		},
+		"render-audio": {
+			"name": "Song and Sounds",
+			"description": "Mix the level's song and the bell/ding sounds into the video. Song triggers and level sound effects aren't included.",
+			"type": "bool",
+			"default": true
+		},
+		"render-open-folder": {
+			"name": "Open Folder When Done",
+			"type": "bool",
+			"default": true
+		},
+		"ffmpeg-path": {
+			"name": "ffmpeg Path",
+			"description": "Full path of the ffmpeg program. Leave empty to look in this mod's config folder, next to the game and on your PATH (and Homebrew's folders on macOS).",
+			"type": "string",
+			"default": ""
+		},
 		"sound-title": {
 			"name": "Sounds",
 			"type": "title"
@@ -243,7 +306,7 @@
 		},
 		"ding-min-window": {
 			"name": "Ding Min Window (frames)",
-			"description": "Ding for counted windows at least this wide (default: above 3 frames). Windows wider than 12 frames aren't counted, so they never ding.",
+			"description": "Ding for counted windows at least this wide (default: above 3 frames). Windows that fit no HUD band aren't counted, so they never ding.",
 			"type": "int",
 			"default": 4,
 			"min": 1,

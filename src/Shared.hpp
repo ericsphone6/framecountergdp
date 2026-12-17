@@ -138,15 +138,31 @@ namespace fpc {
     void saveTrajectories(std::string const& key, ResultSet const& set);
 
     // ---- display helpers (shared by the HUD, markers and click rings) ----
-    // Frame window tiers, top to bottom as the HUD shows them:
-    // 0 = 9-12, 1 = 7-8, 2 = 5-6, 3 = 4, 4 = 3, 5 = 2, 6 = 0-1 frames.
-    // Windows wider than 12 frames (and desynced jumps) aren't counted: tier -1.
-    constexpr int kTierCount = 7;
-    constexpr int kMaxCountedWindow = 12;
+    // HUD bands, top to bottom as the HUD shows them. Both lists are edited in the mod
+    // settings as text: comma separated, each band a range ("9-12", "4", or "13+" for
+    // 13 and up), then optionally "=Label" and a "#RRGGBB" color, e.g.
+    //   9-12 #7A76FA, 7-8 #6EC3F5, 5-6 #82E687, 4 #F5F5F5, 3 #F5F06E, 2 #F5B441, 0-1=1 #F55F4B
+    // Frame bands hold whole frames (both ends included); CBF bands hold sub-frame widths
+    // (lo <= width < hi). Windows that fit no frame band aren't counted (tier -1).
+    struct Band {
+        double lo = 0.0;
+        double hi = 0.0;
+        std::string label;
+        cocos2d::ccColor3B color{255, 255, 255}; // HUD row
+        cocos2d::ccColor3B ring{255, 255, 255};  // rings and ring numbers (a stronger version)
+    };
+    std::vector<Band> parseBands(std::string const& text, bool cbf);
+    std::vector<Band> const& frameBands();
+    std::vector<Band> const& cbfBands();
+    void bandsChanged();     // a band setting was edited: parse again
+    int bandsVersion();      // goes up every time the bands are parsed again
+    int tierCount();
+    int maxCountedWindow();  // the widest window any frame band holds
     int windowTier(Result const& r);
-    char const* tierName(int tier);
+    int cbfBandOf(Result const& r);
+    std::string tierName(int tier);
     cocos2d::ccColor3B tierTextColor(int tier);  // HUD row color
-    cocos2d::ccColor3B tierRingColor(int tier);  // ring + ring number color (stronger)
+    cocos2d::ccColor3B tierRingColor(int tier);  // ring + ring number color
     cocos2d::ccColor4F windowColor(Result const& r);
     std::string windowLabel(Result const& r); // detailed: "2f+ 1.35"
     // Number next to a ring: the window in frames, "+" = at least that many (another

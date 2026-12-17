@@ -3,11 +3,14 @@
 #include "Analyzer.hpp"
 #include "Import.hpp"
 #include "Playback.hpp"
+#include "Render.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemSpriteExtra.hpp>
 #include <Geode/binding/FLAlertLayer.hpp>
+#include <Geode/ui/GeodeUI.hpp>
 #include <Geode/ui/Popup.hpp>
+#include <Geode/utils/file.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -203,6 +206,8 @@ namespace fpc {
 
             if (an.running()) {
                 body = an.progressText();
+            } else if (render::active()) {
+                body = render::statusText() + "\n" + pb.statusText();
             } else if (pb.active() || pb.pending()) {
                 body = pb.statusText();
             } else {
@@ -221,35 +226,52 @@ namespace fpc {
                         shown.preset, shown.framePerfects(), shown.cbfFramePerfects(), shown.results.size());
                 }
                 body += "\nCount: tests every jump. Replay: plays the run with the HUD, rings and trajectories "
-                        "(safe mode). Import: load a GDR macro (.gdr2 / .gdr / .gdr.json).";
+                        "(safe mode). Render: records the replay to an .mp4 with ffmpeg (Windows / macOS). "
+                        "Import: load a GDR macro (.gdr2 / .gdr / .gdr.json).";
+                if (render::busy()) body += "\n\n" + render::statusText();
             }
             m_info->setString(body.c_str());
 
             m_buttons->removeAllChildren();
             if (an.running()) {
                 this->addButton("Stop Counting", menu_selector(CounterPopup::onStopCount), true);
+            } else if (render::active()) {
+                this->addButton("Stop Render", menu_selector(CounterPopup::onStopRender), true);
             } else if (pb.active() || pb.pending()) {
                 this->addButton("Stop Replay", menu_selector(CounterPopup::onStopReplay), true);
             } else {
                 this->addButton("Count", menu_selector(CounterPopup::onCount), have);
                 this->addButton("Replay", menu_selector(CounterPopup::onReplay), have);
+                this->addButton("Render", menu_selector(CounterPopup::onRender), have && render::supported() && !render::busy());
                 this->addButton("Import Macro", menu_selector(CounterPopup::onImport), true);
             }
             m_buttons->updateLayout();
+
+            m_extra->removeAllChildren();
+            this->addButton("Edit Bands", menu_selector(CounterPopup::onEditBands), true, m_extra, 0.55f, "GJ_button_02.png");
+            if (render::supported()) {
+                this->addButton("Renders Folder", menu_selector(CounterPopup::onOpenRenders), true, m_extra, 0.55f, "GJ_button_02.png");
+            }
+            m_extra->updateLayout();
         }
 
     protected:
         bool initPopup() {
-            if (!Popup::init(400.f, 240.f)) return false;
+            if (!Popup::init(440.f, 250.f)) return false;
             this->setID("counter-popup"_spr);
             this->setTitle("Frame Perfect Counter");
 
             m_info = CCLabelBMFont::create("", "chatFont.fnt", 470.f, kCCTextAlignmentCenter);
             m_info->setScale(0.75f);
-            m_mainLayer->addChildAtPosition(m_info, Anchor::Center, {0.f, 12.f});
+            m_mainLayer->addChildAtPosition(m_info, Anchor::Center, {0.f, 22.f});
+
+            m_extra = CCMenu::create();
+            m_extra->setContentSize({420.f, 30.f});
+            m_extra->setLayout(RowLayout::create()->setGap(8.f));
+            m_mainLayer->addChildAtPosition(m_extra, Anchor::Bottom, {0.f, 66.f});
 
             m_buttons = CCMenu::create();
-            m_buttons->setContentSize({380.f, 40.f});
+            m_buttons->setContentSize({420.f, 40.f});
             m_buttons->setLayout(RowLayout::create()->setGap(8.f));
             m_mainLayer->addChildAtPosition(m_buttons, Anchor::Bottom, {0.f, 32.f});
 
@@ -257,32 +279,63 @@ namespace fpc {
             return true;
         }
 
-        void addButton(char const* text, SEL_MenuHandler sel, bool enabled) {
-            auto* spr = ButtonSprite::create(text, "goldFont.fnt", enabled ? "GJ_button_01.png" : "GJ_button_04.png", 0.8f);
-            spr->setScale(0.75f);
+        void addButton(char const* text, SEL_MenuHandler sel, bool enabled, CCMenu* menu = nullptr, float scale = 0.75f,
+            char const* bg = "GJ_button_01.png") {
+            auto* spr = ButtonSprite::create(text, "goldFont.fnt", enabled ? bg : "GJ_button_04.png", 0.8f);
+            spr->setScale(scale);
             auto* btn = CCMenuItemSpriteExtra::create(spr, this, sel);
             btn->setEnabled(enabled);
-            m_buttons->addChild(btn);
+            (menu ? menu : m_buttons)->addChild(btn);
         }
 
-        bool startWith(bool replay) {
+        void onEditBands(CCObject*) {
+            // the band lists (and every other option) are in the mod settings
+            openSettingsPopup(Mod::get(), false);
+        }
+
+        enum class Start { Count, Replay, Render };
+
+        bool startWith(Start mode) {
             auto* pl = PlayLayer::get();
             if (!pl) return false;
             Recording rec;
             loadRecording(levelKey(pl), rec);
             std::string error;
-            bool ok = replay ? Playback::get().start(pl, rec, error) : Analyzer::get().start(pl, rec, error);
+            bool ok = false;
+            if (mode == Start::Count) {
+                ok = Analyzer::get().start(pl, rec, error);
+            } else {
+                ok = Playback::get().start(pl, rec, error);
+                if (ok && mode == Start::Render && !render::begin(pl, error)) {
+                    Playback::get().stop(pl, "", false);
+                    ok = false;
+                }
+            }
             if (!ok) {
                 FLAlertLayer::create("Frame Perfect Counter", error, "OK")->show();
                 return false;
             }
             this->onClose(nullptr);
-            resumeAfterIntro(replay);
+            resumeAfterIntro(mode != Start::Count);
             return true;
         }
 
-        void onCount(CCObject*) { this->startWith(false); }
-        void onReplay(CCObject*) { this->startWith(true); }
+        void onCount(CCObject*) { this->startWith(Start::Count); }
+        void onReplay(CCObject*) { this->startWith(Start::Replay); }
+        void onRender(CCObject*) { this->startWith(Start::Render); }
+
+        void onOpenRenders(CCObject*) {
+            auto dir = render::rendersDir();
+            (void)file::createDirectoryAll(dir);
+            (void)file::openFolder(dir);
+        }
+
+        void onStopRender(CCObject*) {
+            render::stop("");
+            Playback::get().stop(PlayLayer::get(), "", true);
+            this->onClose(nullptr);
+            resumeLevel();
+        }
 
         void onImport(CCObject*) {
             pickAndImportMacro([] {
@@ -303,6 +356,7 @@ namespace fpc {
 
         CCLabelBMFont* m_info = nullptr;
         CCMenu* m_buttons = nullptr;
+        CCMenu* m_extra = nullptr;
     };
 
     void openCounterMenu() {

@@ -1,5 +1,6 @@
 #include "Analyzer.hpp"
 #include "Playback.hpp"
+#include "Render.hpp"
 
 #include <Geode/binding/FMODAudioEngine.hpp>
 
@@ -127,21 +128,6 @@ namespace fpc {
         CCDrawNode* glow = nullptr;
     };
 
-    // CBF band rows (sub-frame width)
-    static constexpr std::array<float, 7> kBandEdges{0.25f, 0.5f, 0.75f, 1.f, 1.5f, 2.f, 1e9f};
-    static constexpr std::array<char const*, 7> kBandNames{"<0.25", "0.25-0.5", "0.5-0.75", "0.75-1", "1-1.5", "1.5-2", "2+"};
-    static constexpr std::array<ccColor3B, 7> kBandColors{{
-        {255, 64, 255}, {255, 40, 140}, {245, 95, 75}, {245, 180, 65}, {245, 240, 110}, {130, 230, 135}, {110, 195, 245},
-    }};
-
-    static int bandRow(Result const& r) {
-        if (r.desync || !r.cbf) return -1;
-        for (size_t i = 0; i < kBandEdges.size(); i++) {
-            if (r.cbfWidth < kBandEdges[i]) return static_cast<int>(i);
-        }
-        return static_cast<int>(kBandEdges.size()) - 1;
-    }
-
     static constexpr float kPulseTime = 0.45f;
 
     // ============================================================ overlay
@@ -244,10 +230,10 @@ namespace fpc {
             m_hudRoot->removeAllChildren();
             m_rows.clear();
             if (frames) {
-                for (int t = 0; t < kTierCount; t++) m_rows.push_back({fmt::format("{}:", tierName(t)), tierTextColor(t)});
+                for (auto const& b : frameBands()) m_rows.push_back({fmt::format("{}:", b.label), b.color});
             }
             if (bands) {
-                for (size_t i = 0; i < kBandNames.size(); i++) m_rows.push_back({fmt::format("{}:", kBandNames[i]), kBandColors[i]});
+                for (auto const& b : cbfBands()) m_rows.push_back({fmt::format("{}:", b.label), b.color});
             }
             for (auto& row : m_rows) {
                 row.glow = makeDrawNode(kAddBlend);
@@ -268,10 +254,10 @@ namespace fpc {
             if (m_frames) {
                 int tier = windowTier(r);
                 if (tier >= 0) (total ? m_rows[tier].total : m_rows[tier].passed)++;
-                offset = kTierCount;
+                offset = tierCount();
             }
             if (m_bandsOn) {
-                int row = bandRow(r);
+                int row = cbfBandOf(r);
                 if (row >= 0) (total ? m_rows[offset + row].total : m_rows[offset + row].passed)++;
             }
             if (!total) {
@@ -285,7 +271,7 @@ namespace fpc {
         void updateHud(ResultSet const& set, bool counting, float dt) {
             auto& G = g();
             auto const& rs = set.results;
-            auto mode = settingString("hud-mode");
+            auto mode = fmt::format("{}#{}", settingString("hud-mode"), bandsVersion());
 
             bool reset = G.tick < m_lastTick;
             if (reset) {
@@ -298,8 +284,9 @@ namespace fpc {
                 bool rebuild = mode != m_mode || m_rows.empty();
                 m_resync = false;
                 m_mode = mode;
-                m_frames = mode != "CBF Bands";
-                m_bandsOn = mode != "Frame Windows";
+                auto hudMode = settingString("hud-mode");
+                m_frames = hudMode != "CBF Bands";
+                m_bandsOn = hudMode != "Frame Windows";
                 if (rebuild) this->buildRows(m_frames, m_bandsOn);
                 for (auto& row : m_rows) {
                     row.passed = 0;
@@ -329,6 +316,7 @@ namespace fpc {
                     m_next++;
                 }
                 if (sound != 0) {
+                    render::soundEvent(sound); // mixed into a render afterwards
                     if (auto* fmod = FMODAudioEngine::sharedEngine()) {
                         fmod->playEffect(sound == 1 ? "bell.mp3"_spr : "ding.mp3"_spr);
                     }
