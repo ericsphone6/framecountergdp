@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.11.0",
+	"version": "v1.12.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -42,7 +42,7 @@
 		},
 		"count-accuracy": {
 			"name": "Accuracy",
-			"description": "Absolute (most accurate, slowest): a shifted jump only counts as surviving if its run gets back onto the recorded run or reaches the end, with every later click played as recorded, and sub-frame (CBF) edges are found to 1/4096 of a frame. Normal: a shifted run that survives 2.5 seconds and the player's next two clicks counts. Fast: 0.5 seconds.",
+			"description": "How a moved click is judged: it works if the player stays alive until their next input (which can make up for it), or gets back onto the recorded run first. Absolute: no time limit, finest CBF edges (1/4096 frame), and every test from a rewind is checked against a real replay for its whole length. Normal: at most 2.5 s per test. Fast: at most 0.5 s.",
 			"type": "string",
 			"one-of": [
 				"Fast",
@@ -50,6 +50,12 @@
 				"Absolute"
 			],
 			"default": "Absolute"
+		},
+		"count-releases": {
+			"name": "Count Releases",
+			"description": "In ship, wave, swing and robot (where how long you hold matters) every release gets its own window and ring too, like the wave turns in NaN-style videos. In cube, ball, UFO and spider releases don't change anything, so a click moves as a whole there.",
+			"type": "bool",
+			"default": true
 		},
 		"rewind-mode": {
 			"name": "Moving Objects",

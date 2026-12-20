@@ -1,3 +1,11 @@
+# 1.12.0
+- Counting fixed for quick clicks: a click whose release came right after the press could only be tested earlier, never later, so a 3-frame click came out as a 1 or 2. Now:
+  - In cube, ball, UFO and spider (holding doesn't matter) the whole click moves, press and release together with the same hold length
+  - In ship, wave, swing and robot (holding matters) releases get their own window and ring (Count Releases setting)
+- A moved click now works if the player stays alive until their next input that counts (which can make up for it), or gets back onto the recorded run first. Before, Absolute ran every test to the end of the level, so any later death was blamed on the click
+- The unshifted test from a rewind is now checked against the real replay for the whole test (not just up to the click); if the rewind drifts, that click is tested with replays from the start
+- Path matching back to float-noise tolerance (0.01)
+
 # 1.11.0
 - Fix Macro, reworked:
   - Works in practice mode (it leaves practice by itself), so macros recorded in practice can be checked right away

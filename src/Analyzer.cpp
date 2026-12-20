@@ -282,7 +282,7 @@ namespace fpc {
     bool Analyzer::matches(PathSample const& a, PathSample const& b) const {
         // the same run in the same engine gives the same floats: keep this tight, so a
         // shifted run only counts as "back on the recorded run" when it really is
-        constexpr float eps = 0.001f;
+        constexpr float eps = 0.01f;
         auto same = [](float x, float y) { return std::fabs(x - y) <= eps; };
         if (!a.valid || !b.valid || a.dual != b.dual) return false;
         if (!same(a.x1, b.x1) || !same(a.y1, b.y1) || !same(a.vy1, b.vy1) || !same(a.vx1, b.vx1)) return false;
@@ -327,10 +327,12 @@ namespace fpc {
         size_t n = m_inputs.size();
         while (m_cursor < n && m_inputs[m_cursor].tick < tick) m_cursor++;
         while (m_cursor < n && m_inputs[m_cursor].tick == tick) {
-            if (static_cast<int>(m_cursor) != m_ovIdx) this->applyInput(pl, m_inputs[m_cursor]);
+            int c = static_cast<int>(m_cursor);
+            if (c != m_ovIdx && c != m_ovRelIdx) this->applyInput(pl, m_inputs[m_cursor]);
             m_cursor++;
         }
         if (m_ovIdx >= 0 && m_ov.tick == tick) this->applyInput(pl, m_ov);
+        if (m_ovRelIdx >= 0 && m_ovRel.tick == tick) this->applyInput(pl, m_ovRel);
     }
 
     // ============================================================ start / stop
@@ -373,25 +375,24 @@ namespace fpc {
         g().attemptActive = false; // the paused attempt isn't a run anymore
 
         m_preset = settingString("count-accuracy");
+        // A moved click survives if the player lives until their next input that counts
+        // (where that input can make up for it), or gets back onto the recorded run first.
+        // m_horizon caps how long a test may run (0 = no cap).
         if (m_preset == "Fast") {
             m_iterations = 4;
             m_horizon = 120;
             m_convNeed = 2;
-            m_lookAhead = 0;
         } else if (m_preset == "Normal") {
             m_iterations = 8;
             m_horizon = 600;
-            m_convNeed = 3;
-            m_lookAhead = 2;
+            m_convNeed = 2;
         } else {
-            // Absolute: a shifted jump only survives if its run gets back onto the recorded
-            // one, or makes it to the end of the run, with every later input played as recorded
             m_preset = "Absolute";
             m_iterations = 12;
             m_horizon = 0;
-            m_convNeed = 4;
-            m_lookAhead = 0;
+            m_convNeed = 3;
         }
+        m_countReleases = settingBool("count-releases");
         m_maxShift = static_cast<int>(std::clamp<int64_t>(settingInt("max-shift"), 1, 64));
         m_cbfMaxWindow = static_cast<int>(std::clamp<int64_t>(settingInt("cbf-max-window"), 0, 64));
         auto rewind = settingString("rewind-mode");
@@ -420,6 +421,7 @@ namespace fpc {
         m_roll = {};
         m_snap = {};
         m_ovIdx = -1;
+        m_ovRelIdx = -1;
         m_mode = Mode::Start;
         log::info("Counting {} ({} inputs, end tick {}, preset {})", m_key, m_inputs.size(), rec.endTick, m_preset);
         return true;
@@ -478,6 +480,7 @@ namespace fpc {
         m_roll = {};
         m_snap = {};
         m_ovIdx = -1;
+        m_ovRelIdx = -1;
         g().split = {};
         if (pl) pl->m_checkpointArray->removeAllObjects();
         this->unmute();
@@ -609,7 +612,9 @@ namespace fpc {
                 }
                 bool pathOk = t < m_path.size() && this->matches(this->sample(pl), m_path[t]);
                 bool worldOk = !m_worldReliable || g().worldHash == this->hashAt(t);
-                if (m_legStrict && t >= m_legFrom && t < m_convFrom && !(pathOk && worldOk)) {
+                // the unshifted run must match the capture for the whole test, not just up to the
+                // press: a rewind that drifts later would kill test runs for no reason
+                if (m_legStrict && t >= m_legFrom && t <= m_legEnd && !(pathOk && worldOk)) {
                     if (pathOk && m_job.fullReplay) {
                         // Even a replay from the very start doesn't give the same fingerprint, so
                         // something in this level isn't tick-exact. Stop trusting the fingerprint.
@@ -624,7 +629,7 @@ namespace fpc {
                     }
                 }
                 bool match = pathOk && (!m_worldReliable || g().worldHash == this->hashAt(t));
-                if (t >= m_convFrom) {
+                if (t >= m_convFrom && !m_legStrict) {
                     if (match) {
                         if (++m_conv >= m_convNeed) {
                             m_legDone = true; // back on the recorded path: the rest plays out the same
@@ -636,7 +641,7 @@ namespace fpc {
                     }
                 }
                 if (t >= m_legEnd) {
-                    m_legDone = true; // survived the whole horizon
+                    m_legDone = true; // alive at the player's next input: this timing works
                     m_legOk = true;
                 }
                 break;
@@ -672,6 +677,7 @@ namespace fpc {
                 this->mute();
                 this->resetFromStart(pl);
                 m_ovIdx = -1;
+        m_ovRelIdx = -1;
                 m_path.assign(static_cast<size_t>(m_limit) + 2, PathSample{});
                 m_hashPath.assign(static_cast<size_t>(m_limit) + 2, 0);
                 m_mode = Mode::Capture;
@@ -743,6 +749,7 @@ namespace fpc {
                     in.frac = m_ov.frac;
                     m_repairs++;
                     m_ovIdx = -1;
+        m_ovRelIdx = -1;
                     if (m_fixDesyncs) {
                         // Fix Desyncs: a fix only counts if the whole run plays through from the very
                         // start with it, so capture again from the top
@@ -976,6 +983,7 @@ namespace fpc {
         m_rollIdx = -1;
         m_rollHist.clear();
         m_ovIdx = -1;
+        m_ovRelIdx = -1;
         this->resetFromStart(pl);
         m_path.assign(static_cast<size_t>(m_limit) + 2, PathSample{});
         m_hashPath.assign(static_cast<size_t>(m_limit) + 2, 0);
@@ -1043,26 +1051,39 @@ namespace fpc {
         if (m_hashPath.size() > static_cast<size_t>(m_captureEnd) + 2) m_hashPath.resize(static_cast<size_t>(m_captureEnd) + 2);
         log::info("Capture done: end tick {}, {} resyncs", m_captureEnd, m_repairs);
 
-        // every jump press that has some run left after it
+        // Every click that has some run left after it: jump presses, and releases in modes
+        // where holding changes the path (ship, wave, swing, robot).
         m_targets.clear();
+        auto stateAt = [this](uint32_t t, bool p1) -> uint16_t {
+            if (t >= m_path.size() || !m_path[t].valid) return 0;
+            return p1 || !m_path[t].dual ? m_path[t].state1 : m_path[t].state2;
+        };
+        // PathSample state bits: 1 ship, 4 wave, 5 robot, 7 swing
+        auto holdMatters = [&](uint32_t t, bool p1) {
+            uint16_t st = stateAt(t, p1) | stateAt(t > 0 ? t - 1 : t, p1);
+            return (st & ((1u << 1) | (1u << 4) | (1u << 5) | (1u << 7))) != 0;
+        };
+        auto sameKey = [](Input const& a, Input const& b) { return a.button == b.button && a.p1 == b.p1; };
         uint32_t lastB = 1;
         for (size_t i = 0; i < m_inputs.size(); i++) {
             auto const& in = m_inputs[i];
-            if (in.button != 1 || !in.down || in.tick + 2 > m_captureEnd) continue;
+            if (in.button != 1 || in.tick + 2 > m_captureEnd) continue;
+            bool holdIt = holdMatters(in.tick, in.p1);
+            if (!in.down && (!holdIt || !m_countReleases)) continue; // a cube release changes nothing
 
-            uint32_t prevRel = 0;
+            // the neighbours of the same button and player
+            int prevSame = -1, nextSame = -1, nextPress = -1;
             for (size_t j = i; j-- > 0;) {
-                auto const& o = m_inputs[j];
-                if (o.button == in.button && o.p1 == in.p1 && !o.down) {
-                    prevRel = o.tick;
+                if (sameKey(m_inputs[j], in)) {
+                    prevSame = static_cast<int>(j);
                     break;
                 }
             }
-            uint32_t nextRel = UINT32_MAX;
             for (size_t j = i + 1; j < m_inputs.size(); j++) {
-                auto const& o = m_inputs[j];
-                if (o.button == in.button && o.p1 == in.p1 && !o.down) {
-                    nextRel = o.tick;
+                if (!sameKey(m_inputs[j], in)) continue;
+                if (nextSame < 0) nextSame = static_cast<int>(j);
+                if (m_inputs[j].down) {
+                    nextPress = static_cast<int>(j);
                     break;
                 }
             }
@@ -1073,9 +1094,34 @@ namespace fpc {
             tg.frac = in.frac;
             tg.P = in.time();
             tg.p2 = !in.p1 && twoPlayerLevel(pl);
-            tg.limitL = std::max<int64_t>({static_cast<int64_t>(prevRel) + 1, static_cast<int64_t>(in.tick) - m_maxShift, 1});
-            tg.limitR = std::min<int64_t>({nextRel == UINT32_MAX ? INT64_MAX : static_cast<int64_t>(nextRel) - 1,
-                static_cast<int64_t>(in.tick) + m_maxShift, static_cast<int64_t>(m_captureEnd) - 1});
+            tg.release = !in.down;
+
+            int64_t lo = prevSame >= 0 ? static_cast<int64_t>(m_inputs[static_cast<size_t>(prevSame)].tick) + 1 : 1;
+            int64_t hi = INT64_MAX;
+            if (in.down && !holdIt && nextSame >= 0 && !m_inputs[static_cast<size_t>(nextSame)].down) {
+                // the whole click moves: its release can't pass the next press
+                tg.relIdx = nextSame;
+                tg.hold = m_inputs[static_cast<size_t>(nextSame)].time() - in.time();
+                if (nextPress >= 0) {
+                    hi = static_cast<int64_t>(m_inputs[static_cast<size_t>(nextPress)].tick) - 1 -
+                         static_cast<int64_t>(std::ceil(tg.hold));
+                }
+            } else if (nextSame >= 0) {
+                hi = static_cast<int64_t>(m_inputs[static_cast<size_t>(nextSame)].tick) - 1;
+            }
+            tg.limitL = std::max<int64_t>({lo, static_cast<int64_t>(in.tick) - m_maxShift, 1});
+            tg.limitR = std::min<int64_t>({hi, static_cast<int64_t>(in.tick) + m_maxShift, static_cast<int64_t>(m_captureEnd) - 1});
+            if (tg.limitR < static_cast<int64_t>(in.tick)) tg.limitR = in.tick;
+
+            // the player's next input that counts (it can make up for this one)
+            for (size_t j = i + 1; j < m_inputs.size(); j++) {
+                auto const& o = m_inputs[j];
+                if (o.p1 != in.p1 || static_cast<int>(j) == tg.relIdx) continue;
+                if (!o.down && !holdMatters(o.tick, o.p1)) continue;
+                tg.nextDecision = o.tick;
+                break;
+            }
+
             tg.limitLFree = tg.limitL;
             if (m_rewind == Rewind::Full) {
                 tg.B = 1; // every test run starts from the top: no checkpoint limits
@@ -1096,6 +1142,7 @@ namespace fpc {
         // back to the start and walk to the first jump
         this->resetFromStart(pl);
         m_ovIdx = -1;
+        m_ovRelIdx = -1;
         m_cur = 0;
         if (m_rewind == Rewind::Full) {
             this->beginJob(pl);
@@ -1127,25 +1174,26 @@ namespace fpc {
         m_ov = m_inputs[tg.idx];
         m_ov.tick = static_cast<uint32_t>(std::floor(time));
         m_ov.frac = static_cast<float>(time - std::floor(time));
+        // where holding doesn't matter, the whole click moves (its release keeps the same hold)
+        m_ovRelIdx = -1;
+        if (tg.relIdx >= 0) {
+            double rt = time + tg.hold;
+            m_ovRelIdx = tg.relIdx;
+            m_ovRel = m_inputs[static_cast<size_t>(tg.relIdx)];
+            m_ovRel.tick = static_cast<uint32_t>(std::floor(rt));
+            m_ovRel.frac = static_cast<float>(rt - std::floor(rt));
+        }
         m_legTime = time;
         m_legStrict = strict;
         m_legPath.clear();
         uint32_t pressTick = std::max(tg.T, m_ov.tick);
+        if (m_ovRelIdx >= 0) pressTick = std::max(pressTick, m_ovRel.tick);
         m_convFrom = pressTick + 1;
-        if (m_horizon == 0) {
-            m_legEnd = m_captureEnd; // run it out
-        } else {
-            uint32_t end = pressTick + m_horizon;
-            // and past the player's next few presses: a shift that only fails on a later click still fails
-            int seen = 0;
-            for (size_t i = tg.idx + 1; i < m_inputs.size() && seen < m_lookAhead; i++) {
-                auto const& o = m_inputs[i];
-                if (o.p1 != m_inputs[tg.idx].p1 || !o.down) continue;
-                seen++;
-                end = std::max<uint32_t>(end, o.tick + 60);
-            }
-            m_legEnd = std::min<uint32_t>(m_captureEnd, end);
-        }
+        // run until the player's next input that counts: from there that input can make up for
+        // this one, so a death after it isn't this click's fault
+        uint32_t end = tg.nextDecision > 0 ? std::max<uint32_t>(tg.nextDecision, pressTick + 1) : m_captureEnd;
+        if (m_horizon > 0) end = std::min<uint32_t>(end, pressTick + m_horizon);
+        m_legEnd = std::min<uint32_t>(m_captureEnd, std::max<uint32_t>(end, pressTick + 1));
         m_conv = 0;
         m_legDone = false;
         m_legOk = false;
@@ -1360,6 +1408,7 @@ namespace fpc {
             // replay forward from the last checkpoint to this jump's boundary
             if (m_snap.valid()) this->restore(pl, m_snap);
             m_ovIdx = -1;
+        m_ovRelIdx = -1;
             m_mode = Mode::Walk;
             return;
         }

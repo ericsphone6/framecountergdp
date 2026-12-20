@@ -114,6 +114,10 @@ namespace fpc {
             int64_t limitLFree = 0; // left limit without the checkpoint clamp
             uint32_t B = 1;
             bool p2 = false;
+            bool release = false; // a release in a mode where holding matters (ship, wave, swing, robot)
+            int relIdx = -1;      // press shifted together with this release (modes where holding doesn't matter)
+            double hold = 0.0;    // its hold length
+            uint32_t nextDecision = 0; // the player's next input that counts: the test runs until then (0 = run end)
         };
 
         struct Job {
@@ -230,6 +234,8 @@ namespace fpc {
         size_t m_cursor = 0;
         int m_ovIdx = -1;
         Input m_ov;
+        int m_ovRelIdx = -1; // the click's release, moved with its press (same hold length)
+        Input m_ovRel;
 
         // events
         bool m_died = false;
@@ -241,7 +247,7 @@ namespace fpc {
         int m_iterations = 6;
         uint32_t m_horizon = 180;   // a shifted run that lives this long counts as surviving (0 = run it out)
         int m_convNeed = 2;         // ticks in a row back on the recorded path to count as converged
-        int m_lookAhead = 0;        // also play this many of the player's next presses before accepting
+        bool m_countReleases = true;
         int m_maxShift = 12;
         int m_cbfMaxWindow = 2;
         Rewind m_rewind = Rewind::Auto;
