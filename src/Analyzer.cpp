@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -414,8 +415,19 @@ namespace fpc {
         m_desyncAt = 0;
         m_ignoreDesyncs = settingBool("ignore-desyncs");
         m_fixDesyncs = fixDesyncs() || m_fixOnly;
+        this->loadFixConfig();
+        m_histKeep = !m_fixDesyncs ? 1u
+            : m_fix.unlimited ? 32u
+            : static_cast<size_t>(std::clamp(m_fix.back + 2, 6, 32));
         m_exactRepair = false;
         m_fixedDeaths.clear();
+        m_fixSpotSet = false;
+        m_fixRound = 0;
+        m_fixTested.clear();
+        m_hasPartial = false;
+        m_partialReach = 0;
+        m_groupBackup.clear();
+        m_lastFix.reset();
         g().forceSeedLock = rec.seedLocked; // replay it with the randomness it was recorded with
         m_rollHist.clear();
         m_rollIdx = -1;
@@ -474,6 +486,8 @@ namespace fpc {
     }
 
     void Analyzer::teardown(PlayLayer* pl) {
+        this->revertGroup();
+        m_lastFix.reset();
         g().forceSeedLock = false;
         m_fixOnly = false;
         m_then = nullptr;
@@ -548,8 +562,9 @@ namespace fpc {
                 return fmt::format("Capturing the replay... {}%{}", std::min(pct, 100), fixed);
             }
             case Mode::Repair:
-                return fmt::format("Fixing a desync at tick {} (try {}/{}{})", m_repairDeath, m_repairPos + 1,
-                    m_repairCands.size(), m_exactRepair ? ", exact" : "");
+                return fmt::format("Fixing a desync at tick {} ({}try {}/{}{})", m_repairDeath,
+                    m_fixDesyncs && m_fix.unlimited ? fmt::format("round {}, ", m_fixRound + 1) : std::string(),
+                    m_repairPos + 1, m_repairCands.size(), m_exactRepair ? ", exact" : "");
             case Mode::Walk:
             case Mode::Leg: {
                 size_t total = m_targets.size();
@@ -711,7 +726,7 @@ namespace fpc {
                             m_rollIdx = static_cast<int>(ni);
                             // a few older ones too: Fix Desyncs can move earlier clicks
                             m_rollHist.emplace_back(m_rollIdx, m_roll);
-                            while (m_rollHist.size() > (m_fixDesyncs ? 6u : 1u)) m_rollHist.pop_front();
+                            while (m_rollHist.size() > m_histKeep) m_rollHist.pop_front();
                         }
                         return 1;
                     }
@@ -721,53 +736,41 @@ namespace fpc {
             }
 
             case Mode::Repair: {
+                if (m_ended && (!m_died || m_deathTick >= m_endTick)) {
+                    // made it to the end of the level: this works
+                    auto cand = m_repairCands[m_repairPos];
+                    this->acceptFix(pl, cand, cand.count > 1); // a group test already moved its clicks
+                    return this->running() ? 0 : -1;
+                }
                 if (m_died) {
+                    auto const& cand = m_repairCands[m_repairPos];
+                    // (Keep Partial Fixes: remember the exact test that got furthest)
+                    if (m_fixDesyncs && m_exactRepair && m_deathTick > m_repairDeath &&
+                        (!m_hasPartial || m_deathTick > m_partialReach)) {
+                        m_partial = cand;
+                        m_partialReach = m_deathTick;
+                        m_hasPartial = true;
+                    }
+                    this->markTested(cand, m_exactRepair);
+                    this->revertGroup();
+                    m_ovIdx = -1;
                     m_repairPos++;
                     if (m_repairPos >= m_repairCands.size()) {
-                        auto tick = m_repairDeath;
-                        if (m_fixDesyncs && !m_exactRepair) {
-                            // the quick tests run from rewinds, which aren't always exact: try again
-                            // with every test replayed from the very start
-                            log::info("No quick fix at tick {}: trying exact replays from the start", tick);
-                            this->beginRepairWith(pl, true);
-                            return 0;
-                        }
-                        if (this->endAtDesync(pl, tick)) return 0;
-                        float pct = m_rec.endTick ? 100.f * tick / m_rec.endTick : 0.f;
-                        this->cancel(pl, fmt::format("the replay desynced at tick {} (~{:.0f}% of the run). "
-                            "Turn off bots / TPS bypass / physics mods and record again.", tick, pct), false);
-                        return -1;
+                        this->repairRoundFailed(pl);
+                        return this->running() ? 0 : -1;
                     }
                     this->startRepairLeg(pl);
                     return 0;
                 }
                 if (G.tick >= m_legEnd) {
-                    // this timing gets past the death: keep it and carry on capturing
-                    auto const& cand = m_repairCands[m_repairPos];
-                    auto& in = m_inputs[static_cast<size_t>(cand.idx)];
-                    log::info("Resynced input {} from {:.4f} to {:.4f}", cand.idx, in.time(), m_ov.time());
-                    in.tick = m_ov.tick;
-                    in.frac = m_ov.frac;
-                    m_repairs++;
-                    m_ovIdx = -1;
-        m_ovRelIdx = -1;
-                    if (m_fixDesyncs) {
-                        // Fix Desyncs: a fix only counts if the whole run plays through from the very
-                        // start with it, so capture again from the top
-                        m_fixedDeaths.push_back(m_repairDeath);
-                        this->restartCapture(pl);
-                        return 0;
-                    }
-                    // carry on from the snapshot that test ran from; newer ones belong to the old timing
-                    auto hist = static_cast<size_t>(std::max(cand.hist, 0));
-                    if (hist < m_rollHist.size()) {
-                        m_roll = m_rollHist[hist].second;
-                        m_rollIdx = m_rollHist[hist].first;
-                        m_rollHist.resize(hist + 1);
-                    }
-                    this->restore(pl, m_roll);
-                    m_mode = Mode::Capture;
-                    return 0;
+                    // this timing gets the run well past the death: keep it
+                    auto cand = m_repairCands[m_repairPos];
+                    this->acceptFix(pl, cand, cand.count > 1);
+                    return this->running() ? 0 : -1;
+                }
+                // nothing can differ before the first moved click: run that part in big batches
+                if (static_cast<int64_t>(G.tick) + 2 < static_cast<int64_t>(m_repairQuiet)) {
+                    return clampSteps(static_cast<int64_t>(m_repairQuiet) - 2 - G.tick, 64);
                 }
                 return clampSteps(static_cast<int64_t>(m_legEnd) - G.tick, 12);
             }
@@ -833,11 +836,20 @@ namespace fpc {
             this->finishCapture(pl);
             return;
         }
+        if (m_fixDesyncs && m_lastFix) {
+            // Undo Fixes That Don't Help: the run died right where the last fix was made
+            auto fix = std::move(*m_lastFix);
+            m_lastFix.reset();
+            if (d <= fix.death + 10 && this->undoFix(fix)) {
+                log::info("The fix for tick {} didn't get the run any further (died at tick {}): undid it", fix.death, d);
+                this->restartCapture(pl);
+                return;
+            }
+        }
         bool noSnapshot = m_rollIdx < 0 || !m_roll.valid();
-        if ((noSnapshot && !m_fixDesyncs) || m_repairs >= (m_fixDesyncs ? 256 : 64)) {
-            if (this->endAtDesync(pl, d)) return;
-            this->cancel(pl, fmt::format("the replay desynced at tick {}. Turn off bots / TPS bypass / physics mods "
-                "and record again.", d), false);
+        bool tooMany = !(m_fixDesyncs && m_fix.unlimited) && m_repairs >= (m_fixDesyncs ? 256 : 64);
+        if ((noSnapshot && !m_fixDesyncs) || tooMany) {
+            this->giveUpAt(pl, d, this->desyncMessage(d));
             return;
         }
         m_repairDeath = d;
@@ -858,34 +870,247 @@ namespace fpc {
         return true;
     }
 
-    // The death is almost always caused by the newest input: try other sub-tick timings
-    // for it (this is also how Click Between Frames inputs get their real timing back).
-    void Analyzer::beginRepair(PlayLayer* pl) {
-        // no snapshot yet (a desync before the first click): only exact tests can work
-        bool exact = m_fixDesyncs && (m_rewind == Rewind::Full || m_rollIdx < 0 || !m_roll.valid());
-        if (m_fixDesyncs) {
-            // a death where a fix was already made: that fix only worked from a rewind
-            int here = 0;
-            for (auto d : m_fixedDeaths) {
-                if (d + 60 >= m_repairDeath && m_repairDeath + 60 >= d) here++;
-            }
-            if (here > 0) exact = true;
-            if (here >= 4) {
-                log::warn("Still desyncs at tick {} after {} fixes there", m_repairDeath, here);
-                if (this->endAtDesync(pl, m_repairDeath)) return;
-                this->cancel(pl, fmt::format("the replay keeps desyncing at tick {}, even after {} fixes. Record it "
-                    "again (with Fix Desyncs on).", m_repairDeath, here), false);
-                return;
+    std::string Analyzer::desyncMessage(uint32_t tick) const {
+        if (!m_fixDesyncs) {
+            return fmt::format("the replay desynced at tick {}. Turn off bots / TPS bypass / physics mods and record again.", tick);
+        }
+        float pct = m_rec.endTick ? 100.f * tick / m_rec.endTick : 0.f;
+        return fmt::format("couldn't fix the desync at tick {} (~{:.0f}% of the run). Widen the search in the Fix Desyncs "
+            "Search settings or turn on Unlimited Fix Retries, or record it again.", tick, pct);
+    }
+
+    void Analyzer::giveUpAt(PlayLayer* pl, uint32_t tick, std::string const& why) {
+        if (this->endAtDesync(pl, tick)) return;
+        this->cancel(pl, why, false);
+    }
+
+    void Analyzer::loadFixConfig() {
+        auto& f = m_fix;
+        f.unlimited = settingBool("fix-unlimited");
+        f.attempts = static_cast<int>(std::clamp<int64_t>(settingInt("fix-attempts"), 1, 1000));
+        f.smallestFirst = settingString("fix-order") != "Newest Click First";
+        auto sub = settingString("fix-sub-steps");
+        f.subSteps = sub == "1/4 Tick" ? 4 : sub == "1/8 Tick" ? 8 : sub == "1/32 Tick" ? 32 : sub == "1/64 Tick" ? 64 : 16;
+        f.shiftTicks = static_cast<int>(std::clamp<int64_t>(settingInt("fix-shift-ticks"), 1, 240));
+        f.back = static_cast<int>(std::clamp<int64_t>(settingInt("fix-clicks-back"), 0, 10000));
+        f.next = static_cast<int>(std::clamp<int64_t>(settingInt("fix-next-clicks"), 0, 100));
+        f.groups = settingBool("fix-group-shifts");
+        f.groupSize = static_cast<int>(std::clamp<int64_t>(settingInt("fix-group-size"), 2, 1000));
+        f.tails = settingBool("fix-tail-shifts");
+        f.checkTicks = static_cast<uint32_t>(std::clamp<int64_t>(settingInt("fix-check-ticks"), 10, 24000));
+        f.checkInputs = static_cast<int>(std::clamp<int64_t>(settingInt("fix-check-inputs"), 0, 100));
+        f.quick = settingBool("fix-quick-tests");
+        f.partial = settingBool("fix-partial");
+        f.undoBad = settingBool("fix-undo");
+    }
+
+    std::tuple<int, int, int64_t> Analyzer::candKey(RepairCand const& c) {
+        double v = c.count > 1 ? c.delta : c.time;
+        return {c.idx, c.count, static_cast<int64_t>(std::llround(v * 4096.0))};
+    }
+
+    bool Analyzer::keyTested(RepairCand const& c, bool exact) const {
+        if (!m_fixDesyncs) return false;
+        auto [i, n, v] = candKey(c);
+        return m_fixTested.count({exact, i, n, v}) > 0;
+    }
+
+    void Analyzer::markTested(RepairCand const& c, bool exact) {
+        if (!m_fixDesyncs) return;
+        auto [i, n, v] = candKey(c);
+        m_fixTested.insert({exact, i, n, v});
+    }
+
+    static void placeAt(Input& in, double t) {
+        double fl = std::floor(t);
+        in.tick = static_cast<uint32_t>(std::max(0.0, fl));
+        in.frac = static_cast<float>(t - fl);
+        if (in.frac >= 1.f) {
+            in.tick++;
+            in.frac = 0.f;
+        }
+    }
+
+    void Analyzer::applyCand(RepairCand const& c, std::vector<std::pair<size_t, Input>>& before,
+        std::vector<std::pair<size_t, Input>>& after) {
+        before.clear();
+        after.clear();
+        if (c.idx < 0) return;
+        size_t first = static_cast<size_t>(c.idx);
+        size_t last = c.count > 1 ? first + static_cast<size_t>(c.count) : first + 1;
+        for (size_t i = first; i < last && i < m_inputs.size(); i++) {
+            before.emplace_back(i, m_inputs[i]);
+            placeAt(m_inputs[i], c.count > 1 ? m_inputs[i].time() + c.delta : c.time);
+            after.emplace_back(i, m_inputs[i]);
+        }
+    }
+
+    void Analyzer::revertGroup() {
+        for (auto const& [i, in] : m_groupBackup) {
+            if (i < m_inputs.size()) m_inputs[i] = in;
+        }
+        m_groupBackup.clear();
+    }
+
+    bool Analyzer::undoFix(AppliedFix const& fix) {
+        for (auto const& [i, in] : fix.after) {
+            if (i >= m_inputs.size()) return false;
+            auto const& cur = m_inputs[i];
+            if (cur.tick != in.tick || cur.frac != in.frac || cur.down != in.down || cur.button != in.button || cur.p1 != in.p1) {
+                return false;
             }
         }
-        this->beginRepairWith(pl, exact);
+        for (auto const& [i, in] : fix.before) m_inputs[i] = in;
+        if (m_repairs > 0) m_repairs--;
+        this->markTested(fix.cand, true); // don't make that same change again
+        return true;
+    }
+
+    void Analyzer::acceptFix(PlayLayer* pl, RepairCand const& c, bool applied) {
+        AppliedFix fix;
+        fix.death = m_repairDeath;
+        fix.cand = c;
+        if (applied) {
+            fix.before = std::move(m_groupBackup);
+            m_groupBackup.clear();
+            for (auto const& [i, in] : fix.before) fix.after.emplace_back(i, m_inputs[i]);
+        } else {
+            this->applyCand(c, fix.before, fix.after);
+        }
+        if (c.count > 1) {
+            log::info("Resynced inputs {}..{}: moved {:+.4f} ticks", c.idx, c.idx + c.count - 1, c.delta);
+        } else if (!fix.before.empty()) {
+            log::info("Resynced input {} from {:.4f} to {:.4f}", c.idx, fix.before.front().second.time(), c.time);
+        }
+        m_repairs++;
+        m_ovIdx = -1;
+        m_ovRelIdx = -1;
+        if (m_fixDesyncs) {
+            // Fix Desyncs: a fix only counts if the whole run plays through from the very start
+            // with it, so capture again from the top
+            m_fixedDeaths.push_back(m_repairDeath);
+            if (m_fix.undoBad) m_lastFix = std::move(fix);
+            else m_lastFix.reset();
+            this->restartCapture(pl);
+            return;
+        }
+        // carry on from the snapshot that test ran from; newer ones belong to the old timing
+        auto hist = static_cast<size_t>(std::max(c.hist, 0));
+        if (hist < m_rollHist.size()) {
+            m_roll = m_rollHist[hist].second;
+            m_rollIdx = m_rollHist[hist].first;
+            m_rollHist.resize(hist + 1);
+        }
+        this->restore(pl, m_roll);
+        m_mode = Mode::Capture;
+    }
+
+    int Analyzer::fixesHere() const {
+        int here = 0;
+        for (auto d : m_fixedDeaths) {
+            if (d + 60 >= m_repairDeath && m_repairDeath + 60 >= d) here++;
+        }
+        return here;
+    }
+
+    // quick tests run from rewinds; after a fix at this spot didn't hold, only exact ones are trusted
+    bool Analyzer::quickTestsOk() const {
+        return m_fix.quick && m_rewind != Rewind::Full && m_rollIdx >= 0 && m_roll.valid() && this->fixesHere() == 0;
+    }
+
+    // The death is almost always caused by the newest input: try other timings for it (this is
+    // also how Click Between Frames inputs get their real timing back), and with Fix Desyncs,
+    // everything the Fix Desyncs Search settings allow.
+    void Analyzer::beginRepair(PlayLayer* pl) {
+        if (!m_fixDesyncs) {
+            this->beginRepairWith(pl, false);
+            return;
+        }
+        // a new spot (or the run got further than last time): a fresh search
+        bool newSpot = !m_fixSpotSet || m_repairDeath > m_fixSpot + 10 || m_repairDeath + 60 < m_fixSpot;
+        if (newSpot) {
+            m_fixSpot = m_repairDeath;
+            m_fixSpotSet = true;
+            m_fixRound = 0;
+            m_fixTested.clear();
+            m_hasPartial = false;
+            m_partialReach = 0;
+        }
+        int here = this->fixesHere();
+        if (!m_fix.unlimited && here >= m_fix.attempts) {
+            log::warn("Still desyncs at tick {} after {} fixes there", m_repairDeath, here);
+            this->giveUpAt(pl, m_repairDeath, fmt::format("the replay keeps desyncing at tick {}, even after {} fixes. Raise "
+                "Fixes per Spot or turn on Unlimited Fix Retries (Fix Desyncs Search settings), or record it again.",
+                m_repairDeath, here));
+            return;
+        }
+        this->beginRepairWith(pl, !this->quickTestsOk());
     }
 
     void Analyzer::beginRepairWith(PlayLayer* pl, bool exact) {
         m_exactRepair = exact;
+        this->buildRepairCands(exact);
+        log::info("Desync at tick {}: trying {} fixes ({}{})", m_repairDeath, m_repairCands.size(),
+            exact ? "replayed from the start" : "from rewinds",
+            m_fixDesyncs && m_fix.unlimited ? fmt::format(", round {}", m_fixRound + 1) : std::string());
+        if (m_repairCands.empty()) {
+            this->repairRoundFailed(pl);
+            return;
+        }
+        m_repairPos = 0;
+        this->startRepairLeg(pl);
+    }
+
+    void Analyzer::repairRoundFailed(PlayLayer* pl) {
+        uint32_t tick = m_repairDeath;
+        if (!m_fixDesyncs) {
+            this->giveUpAt(pl, tick, this->desyncMessage(tick));
+            return;
+        }
+        if (!m_exactRepair) {
+            // the quick tests run from rewinds, which aren't always exact: the same search again,
+            // every test replayed from the very start
+            log::info("No quick fix at tick {}: trying exact replays from the start", tick);
+            this->beginRepairWith(pl, true);
+            return;
+        }
+        if (m_fix.partial && m_hasPartial && m_partialReach >= tick + 60) {
+            // Keep Partial Fixes: nothing fully works, so keep what got furthest and go on from there
+            log::info("No full fix at tick {}: keeping the change that got the run to tick {}", tick, m_partialReach);
+            auto c = m_partial;
+            m_hasPartial = false;
+            this->acceptFix(pl, c, false);
+            return;
+        }
+        if (m_fix.unlimited && m_fixRound < kMaxFixRounds) {
+            // Unlimited Fix Retries: search again, wider
+            m_fixRound++;
+            log::info("No fix at tick {} yet: searching wider (round {})", tick, m_fixRound + 1);
+            this->beginRepairWith(pl, !this->quickTestsOk());
+            return;
+        }
+        this->giveUpAt(pl, tick, this->desyncMessage(tick));
+    }
+
+    // 0, 1/2, 1/4, 3/4, 1/8, 3/8 ... down to 1/steps: coarse timings first
+    static std::vector<double> subTickSteps(int steps) {
+        std::vector<double> out{0.0};
+        for (int d = 2; d <= steps; d *= 2) {
+            for (int k = 1; k < d; k += 2) out.push_back(static_cast<double>(k) / d);
+        }
+        return out;
+    }
+
+    static int buttonKey(Input const& in) {
+        return (std::clamp(in.button, 1, 3) - 1) * 2 + (in.p1 ? 1 : 0);
+    }
+
+    void Analyzer::buildRepairCands(bool exact) {
         m_repairIdx = m_rollIdx;
         m_repairCands.clear();
         if (m_rollHist.empty() && m_roll.valid()) m_rollHist.emplace_back(m_rollIdx, m_roll);
+        size_t const n = m_inputs.size();
+        if (n == 0) return;
 
         // the newest snapshot taken at or before `tick`, that is before input `idx` happened
         auto snapshotFor = [this](int idx, uint32_t tick) -> int {
@@ -896,23 +1121,41 @@ namespace fpc {
             }
             return -1;
         };
-        auto add = [&](int idx, double t) {
-            if (idx < 0 || static_cast<size_t>(idx) >= m_inputs.size()) return;
-            auto const& in = m_inputs[static_cast<size_t>(idx)];
+        std::set<std::tuple<int, int, int64_t>> listed;
+        int64_t lastIdx[6] = {-1, -1, -1, -1, -1, -1}; // where each button / player appears last
+        for (size_t i = 0; i < n; i++) lastIdx[buttonKey(m_inputs[i])] = static_cast<int64_t>(i);
+        // the whole-tick shifts a click can make without passing the clicks next to it
+        auto shiftRange = [&](size_t ui, int lim) -> std::pair<int, int> {
+            auto t = static_cast<int64_t>(m_inputs[ui].tick);
+            int64_t lo = ui > 0 ? static_cast<int64_t>(m_inputs[ui - 1].tick) - t : -lim;
+            int64_t hi = ui + 1 < n ? static_cast<int64_t>(m_inputs[ui + 1].tick) - t : lim;
+            return {static_cast<int>(std::max<int64_t>(lo, -lim)), static_cast<int>(std::min<int64_t>(hi, lim))};
+        };
+        auto push = [&](RepairCand const& c) {
+            if (this->keyTested(c, exact)) return;
+            if (!listed.insert(candKey(c)).second) return;
+            m_repairCands.push_back(c);
+        };
+
+        // one click moved to time t
+        auto add = [&](int idx, double t, double extraCost) {
+            if (idx < 0 || static_cast<size_t>(idx) >= n) return;
+            size_t ui = static_cast<size_t>(idx);
+            auto const& in = m_inputs[ui];
             if (std::fabs(t - in.time()) < 1e-6 || t < 1.0) return;
             auto tick = static_cast<uint32_t>(std::floor(t));
             // keep the run in time order: between its neighbours...
-            if (idx > 0 && tick < m_inputs[static_cast<size_t>(idx) - 1].tick) return;
-            if (static_cast<size_t>(idx) + 1 < m_inputs.size() && tick > m_inputs[static_cast<size_t>(idx) + 1].tick) return;
+            if (ui > 0 && tick < m_inputs[ui - 1].tick) return;
+            if (ui + 1 < n && tick > m_inputs[ui + 1].tick) return;
             // ...and never past its own press / release
-            for (size_t j = static_cast<size_t>(idx); j-- > 0;) {
+            for (size_t j = ui; j-- > 0;) {
                 auto const& o = m_inputs[j];
                 if (o.button == in.button && o.p1 == in.p1) {
                     if (t <= o.time() + 1e-3) return;
                     break;
                 }
             }
-            for (size_t j = static_cast<size_t>(idx) + 1; j < m_inputs.size(); j++) {
+            for (size_t j = ui + 1; j < n; j++) {
                 auto const& o = m_inputs[j];
                 if (o.button == in.button && o.p1 == in.p1) {
                     if (t >= o.time() - 1e-3) return;
@@ -921,61 +1164,178 @@ namespace fpc {
             }
             int hist = snapshotFor(idx, tick);
             if (hist < 0 && !exact) return; // exact tests replay from the start: no snapshot needed
-            for (auto const& c : m_repairCands) {
-                if (c.idx == idx && std::fabs(c.time - t) < 1e-6) return;
-            }
-            m_repairCands.push_back({idx, hist, t});
+            RepairCand c;
+            c.idx = idx;
+            c.hist = hist;
+            c.time = t;
+            c.cost = std::fabs(t - in.time()) + extraCost;
+            push(c);
         };
 
-        if (m_repairIdx >= 0) {
-            auto const& in = m_inputs[static_cast<size_t>(m_repairIdx)];
-            // 1) the newest click at other sub-tick timings (how CBF clicks get their real timing back)
-            static constexpr double fr[] = {0.5, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875, 0.0625, 0.9375, 0.0};
-            for (double f : fr) add(m_repairIdx, in.tick + f);
-            for (double f : {0.0, 0.5, 0.25, 0.75}) add(m_repairIdx, in.tick + 1 + f);
-        }
-
-        if (m_fixDesyncs) {
-            if (m_repairIdx >= 0) {
-                // 2) the newest click a few whole ticks earlier / later
-                auto const& in = m_inputs[static_cast<size_t>(m_repairIdx)];
-                for (int k : {-1, 2, -2, 3, -3, 4, -4}) add(m_repairIdx, static_cast<double>(static_cast<int64_t>(in.tick) + k));
-            }
-            // 3) the next clicks a little earlier: the player may have died just before one
-            int next = 0;
-            for (size_t j = static_cast<size_t>(std::max(m_repairIdx + 1, 0)); j < m_inputs.size() && next < 2; j++) {
-                auto const& o = m_inputs[j];
-                if (!o.down) continue;
-                next++;
-                for (int k : {0, 1, 2, 3}) {
-                    if (m_repairDeath > static_cast<uint32_t>(k)) add(static_cast<int>(j), static_cast<double>(m_repairDeath - k));
+        // clicks first .. first+count-1 moved together by delta (keeping their spacing)
+        auto addGroup = [&](int first, int count, double delta, double extraCost) {
+            if (first < 0 || count < 2 || std::fabs(delta) < 1e-6) return;
+            size_t a = static_cast<size_t>(first);
+            size_t b = a + static_cast<size_t>(count);
+            if (b > n) return;
+            if (m_inputs[a].time() + delta < 1.0) return;
+            auto newTick = [&](size_t i) { return static_cast<uint32_t>(std::floor(m_inputs[i].time() + delta)); };
+            if (a > 0 && newTick(a) < m_inputs[a - 1].tick) return;
+            if (b < n && newTick(b - 1) > m_inputs[b].tick) return;
+            // every button keeps its presses and releases apart from the clicks around the group
+            for (int k = 0; k < 6; k++) {
+                if (lastIdx[k] < static_cast<int64_t>(a)) continue; // this button isn't in the group
+                int64_t firstOf = -1, lastOf = -1;
+                for (size_t i = a; i < b; i++) {
+                    if (buttonKey(m_inputs[i]) == k) {
+                        firstOf = static_cast<int64_t>(i);
+                        break;
+                    }
                 }
-                for (int k : {1, 2, 3}) add(static_cast<int>(j), static_cast<double>(static_cast<int64_t>(o.tick) - k));
+                if (firstOf < 0) continue;
+                if (b == n) {
+                    lastOf = lastIdx[k];
+                } else {
+                    for (size_t i = b; i-- > static_cast<size_t>(firstOf);) {
+                        if (buttonKey(m_inputs[i]) == k) {
+                            lastOf = static_cast<int64_t>(i);
+                            break;
+                        }
+                    }
+                }
+                double lo = m_inputs[static_cast<size_t>(firstOf)].time() + delta;
+                double hi = m_inputs[static_cast<size_t>(lastOf)].time() + delta;
+                for (size_t j = a; j-- > 0;) {
+                    if (buttonKey(m_inputs[j]) != k) continue;
+                    if (m_inputs[j].time() >= lo - 1e-3) return;
+                    break;
+                }
+                for (size_t j = b; j < n; j++) {
+                    if (buttonKey(m_inputs[j]) != k) continue;
+                    if (m_inputs[j].time() <= hi + 1e-3) return;
+                    break;
+                }
             }
-            // 4) the clicks before it (the real mistake is often a click or two earlier)
-            int back = 0;
-            for (int idx = m_repairIdx - 1; idx >= 0 && back < 6; idx--) {
-                auto const& o = m_inputs[static_cast<size_t>(idx)];
-                if (o.tick + 480 < m_repairDeath) break;
-                back++;
-                for (double f : {0.5, 0.25, 0.75}) add(idx, o.tick + f);
-                for (int k : {1, -1, 2, -2, 3, -3}) add(idx, static_cast<double>(static_cast<int64_t>(o.tick) + k));
+            int hist = snapshotFor(first, std::min(newTick(a), m_inputs[a].tick));
+            if (hist < 0 && !exact) return;
+            RepairCand c;
+            c.idx = first;
+            c.hist = hist;
+            c.count = count;
+            c.delta = delta;
+            c.cost = std::fabs(delta) + extraCost;
+            push(c);
+        };
+
+        int R = m_repairIdx;
+        if (!m_fixDesyncs) {
+            // the plain counter only gives the newest click its real sub-tick timing back
+            if (R >= 0) {
+                auto const& in = m_inputs[static_cast<size_t>(R)];
+                static constexpr double fr[] = {0.5, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875, 0.0625, 0.9375, 0.0};
+                for (double f : fr) add(R, in.tick + f, 0.0);
+                for (double f : {0.0, 0.5, 0.25, 0.75}) add(R, in.tick + 1 + f, 0.0);
             }
-        }
-        log::info("Desync at tick {}: trying {} fixes ({})", m_repairDeath, m_repairCands.size(),
-            exact ? "replayed from the start" : "from rewinds");
-        if (m_repairCands.empty()) {
-            if (m_fixDesyncs && !exact) {
-                this->beginRepairWith(pl, true);
-                return;
-            }
-            if (this->endAtDesync(pl, m_repairDeath)) return;
-            this->cancel(pl, fmt::format("the replay desynced at tick {}. Turn off bots / TPS bypass / physics mods "
-                "and record again.", m_repairDeath), false);
             return;
         }
-        m_repairPos = 0;
-        this->startRepairLeg(pl);
+
+        // Unlimited Fix Retries: every round doubles how far the search reaches
+        int64_t mult = m_fix.unlimited ? (int64_t{1} << std::min(m_fixRound, kMaxFixRounds)) : 1;
+        int sub = static_cast<int>(std::min<int64_t>(m_fix.subSteps * mult, 64));
+        int shift = static_cast<int>(std::min<int64_t>(m_fix.shiftTicks * mult, 4096));
+        int back = static_cast<int>(std::min<int64_t>(m_fix.back * mult, 1 << 20));
+        int next = static_cast<int>(std::min<int64_t>(m_fix.next * mult, 512));
+        int groupMax = static_cast<int>(std::min<int64_t>(m_fix.groupSize * mult, static_cast<int64_t>(n)));
+        auto window = static_cast<uint32_t>(std::min<int64_t>(std::max<int64_t>(480, 80 * m_fix.back) * mult, 1 << 30));
+        auto steps = subTickSteps(sub);
+        auto coarse = subTickSteps(std::min(sub, 8));
+
+        if (R >= 0) {
+            auto const in = m_inputs[static_cast<size_t>(R)];
+            // 1) the click before the death, re-timed inside its tick and the ticks next to it
+            for (int dt : {0, 1, -1}) {
+                for (double f : steps) add(R, static_cast<double>(static_cast<int64_t>(in.tick) + dt) + f, 0.0);
+            }
+            // 2) ...and whole ticks further away
+            auto [lo, hi] = shiftRange(static_cast<size_t>(R), shift);
+            for (int k = 2; k <= shift && (-k >= lo || k <= hi); k++) {
+                for (int sgn : {-1, 1}) {
+                    if (sgn * k < lo || sgn * k > hi) continue;
+                    double base = static_cast<double>(static_cast<int64_t>(in.tick) + sgn * k);
+                    add(R, base + in.frac, 0.0);
+                    add(R, base, 0.0);
+                    add(R, base + 0.5, 0.0);
+                }
+            }
+        }
+        // 3) the next clicks a bit earlier: the player may have died just before one
+        int seenNext = 0;
+        for (size_t j = static_cast<size_t>(std::max(R + 1, 0)); j < n && seenNext < next; j++) {
+            auto const o = m_inputs[j];
+            if (!o.down) continue;
+            seenNext++;
+            double extra = 0.25 * seenNext;
+            for (int k = 0; k <= std::min(shift, 3 + m_fixRound); k++) {
+                if (m_repairDeath > static_cast<uint32_t>(k)) add(static_cast<int>(j), static_cast<double>(m_repairDeath - k), extra);
+            }
+            int lo = shiftRange(j, shift).first;
+            for (int k = 1; k <= shift && -k >= lo; k++) {
+                add(static_cast<int>(j), static_cast<double>(static_cast<int64_t>(o.tick) - k) + o.frac, extra);
+                add(static_cast<int>(j), static_cast<double>(static_cast<int64_t>(o.tick) - k), extra);
+            }
+        }
+        // 4) the clicks before it (the real mistake is often a click or two earlier)
+        int backN = 0;
+        for (int idx = R - 1; idx >= 0 && backN < back; idx--) {
+            auto const o = m_inputs[static_cast<size_t>(idx)];
+            if (o.tick + window < m_repairDeath) break;
+            backN++;
+            double extra = 0.35 * backN;
+            for (double f : coarse) add(idx, static_cast<double>(o.tick) + f, extra);
+            auto [lo, hi] = shiftRange(static_cast<size_t>(idx), shift);
+            for (int k = 1; k <= shift && (-k >= lo || k <= hi); k++) {
+                for (int sgn : {1, -1}) {
+                    if (sgn * k < lo || sgn * k > hi) continue;
+                    double base = static_cast<double>(static_cast<int64_t>(o.tick) + sgn * k);
+                    add(idx, base + o.frac, extra);
+                    add(idx, base, extra);
+                }
+            }
+        }
+        // how far groups move
+        std::vector<double> deltas{0.25, 0.5, 1.0};
+        int64_t deltaMax = std::min<int64_t>(shift, 4 * mult);
+        for (int64_t k = 2; k <= deltaMax; k = k < 4 ? k + 1 : k + k / 2) deltas.push_back(static_cast<double>(k));
+        // 5) a few clicks in a row moved together: a section played a little off
+        if (m_fix.groups && R >= 0) {
+            for (int c = 2; c <= groupMax; c = c < 4 ? c + 1 : c + c / 2) {
+                double extra = 0.3 + 0.15 * std::log2(static_cast<double>(c));
+                for (double d : deltas) {
+                    for (int sgn : {-1, 1}) {
+                        addGroup(R - c + 1, c, sgn * d, extra);  // ending at the click before the death
+                        addGroup(R, c, sgn * d, extra + 0.1);    // starting at it
+                    }
+                }
+            }
+        }
+        // 6) everything from one click to the end moved together: a macro that slipped (lag)
+        if (m_fix.tails) {
+            int tails = 0;
+            int maxTails = std::min(std::max(2, back / 2), 256);
+            for (int idx = std::max(R, 0); idx >= 0 && tails <= maxTails; idx--) {
+                if (m_inputs[static_cast<size_t>(idx)].tick + window < m_repairDeath) break;
+                double extra = 0.6 + 0.35 * tails;
+                tails++;
+                for (double d : deltas) {
+                    for (int sgn : {-1, 1}) addGroup(idx, static_cast<int>(n) - idx, sgn * d, extra);
+                }
+            }
+        }
+        // Smallest Change First: the run stays as close to what was played as possible
+        if (m_fix.smallestFirst) {
+            std::stable_sort(m_repairCands.begin(), m_repairCands.end(),
+                [](RepairCand const& x, RepairCand const& y) { return x.cost < y.cost; });
+        }
     }
 
     // Capture again from the very start (after a fix): the run must play through for real
@@ -993,20 +1353,44 @@ namespace fpc {
 
     void Analyzer::startRepairLeg(PlayLayer* pl) {
         auto const& cand = m_repairCands[m_repairPos];
+        this->revertGroup();
+        m_ovIdx = -1;
+        m_ovRelIdx = -1;
+        if (cand.count > 1) {
+            // a group test moves the clicks themselves (put back if it fails)
+            std::vector<std::pair<size_t, Input>> after;
+            this->applyCand(cand, m_groupBackup, after);
+            uint32_t oldFirst = m_groupBackup.empty() ? 0 : m_groupBackup.front().second.tick;
+            m_repairQuiet = std::min(oldFirst, m_inputs[static_cast<size_t>(cand.idx)].tick);
+        }
         if (m_exactRepair || cand.hist < 0) {
             this->resetFromStart(pl); // exact: the whole run up to here, replayed from the start
         } else {
             auto hist = static_cast<size_t>(cand.hist);
             this->restore(pl, hist < m_rollHist.size() ? m_rollHist[hist].second : m_roll);
         }
-        double t = cand.time;
-        m_ovIdx = cand.idx;
-        m_ov = m_inputs[static_cast<size_t>(cand.idx)];
-        m_ov.tick = static_cast<uint32_t>(std::floor(t));
-        m_ov.frac = static_cast<float>(t - std::floor(t));
-        // a fix has to keep the run alive well past where it died
-        uint32_t end = m_repairDeath + (m_fixDesyncs ? 120 : 30);
+        if (cand.count <= 1) {
+            double t = cand.time;
+            m_ovIdx = cand.idx;
+            m_ov = m_inputs[static_cast<size_t>(cand.idx)];
+            placeAt(m_ov, t);
+            m_repairQuiet = std::min(m_ov.tick, m_inputs[static_cast<size_t>(cand.idx)].tick);
+        }
+        // a fix has to keep the run alive well past where it died: Check Distance, and through
+        // the next few clicks (Check Clicks)
+        uint32_t end = m_repairDeath + (m_fixDesyncs ? m_fix.checkTicks : 30);
+        if (m_fixDesyncs && m_fix.checkInputs > 0) {
+            int seen = 0;
+            for (size_t j = this->firstInputAfter(m_repairDeath); j < m_inputs.size(); j++) {
+                if (!m_inputs[j].down) continue;
+                if (++seen >= m_fix.checkInputs) {
+                    end = std::max(end, std::min(m_inputs[j].tick + 8, m_repairDeath + m_fix.checkTicks + 1200));
+                    break;
+                }
+            }
+        }
         if (!m_rec.completed && m_rec.endTick > 2) end = std::min<uint32_t>(end, m_rec.endTick - 2);
+        end = std::min(end, m_limit);
         m_legEnd = std::max<uint32_t>(end, m_repairDeath + 1);
         m_mode = Mode::Repair;
     }
@@ -1020,6 +1404,7 @@ namespace fpc {
     }
 
     void Analyzer::finishCapture(PlayLayer* pl) {
+        m_lastFix.reset();
         m_roll = {};
         m_rollIdx = -1;
         m_rollHist.clear();

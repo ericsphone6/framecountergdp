@@ -7,6 +7,9 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <optional>
+#include <set>
+#include <tuple>
 
 namespace fpc {
 
@@ -195,12 +198,16 @@ namespace fpc {
         uint32_t m_desyncAt = 0;      // Ignore Desyncs: where the run desynced (0 = it didn't)
         bool m_ignoreDesyncs = false;
         struct RepairCand {
-            int idx = -1;    // input to move
-            int hist = -1;   // snapshot (in m_rollHist) to replay from
-            double time = 0; // where to move it
+            int idx = -1;     // input to move (the first one, for a group)
+            int hist = -1;    // snapshot (in m_rollHist) to replay from
+            double time = 0;  // one click: where to move it
+            int count = 1;    // more than 1: inputs idx .. idx+count-1 move together...
+            double delta = 0; // ...by this many ticks
+            double cost = 0;  // how big a change it is (Smallest Change First)
         };
         std::vector<RepairCand> m_repairCands;
         std::deque<std::pair<int, Snapshot>> m_rollHist; // (input index, snapshot taken right before it)
+        size_t m_histKeep = 1;
         bool m_fixDesyncs = false;
         bool m_fixOnly = false;
         bool m_exactRepair = false;            // test fixes with replays from the start (exact, slower)
@@ -211,6 +218,57 @@ namespace fpc {
         void saveFixedRun();
         size_t m_repairPos = 0;
         int m_repairs = 0;
+
+        // Fix Desyncs search (its settings)
+        struct FixConfig {
+            bool unlimited = false;
+            int attempts = 4;
+            bool smallestFirst = true;
+            int subSteps = 16;
+            int shiftTicks = 4;
+            int back = 6;
+            int next = 2;
+            bool groups = true;
+            int groupSize = 4;
+            bool tails = true;
+            uint32_t checkTicks = 240;
+            int checkInputs = 2;
+            bool quick = true;
+            bool partial = true;
+            bool undoBad = true;
+        };
+        static constexpr int kMaxFixRounds = 10;
+        FixConfig m_fix;
+        int m_fixRound = 0;          // Unlimited Fix Retries: every round searches wider
+        uint32_t m_fixSpot = 0;      // the death the current search is about
+        bool m_fixSpotSet = false;
+        std::set<std::tuple<bool, int, int, int64_t>> m_fixTested; // (exact, idx, count, time or shift) already tried here
+        bool m_hasPartial = false;   // the exact test that got furthest past the death
+        RepairCand m_partial;
+        uint32_t m_partialReach = 0;
+        std::vector<std::pair<size_t, Input>> m_groupBackup; // clicks a group test moved (put back after it)
+        struct AppliedFix {
+            std::vector<std::pair<size_t, Input>> before, after;
+            RepairCand cand;
+            uint32_t death = 0;
+        };
+        std::optional<AppliedFix> m_lastFix;
+        uint32_t m_repairQuiet = 0;  // nothing can differ before this tick in a repair test
+        void loadFixConfig();
+        static std::tuple<int, int, int64_t> candKey(RepairCand const& c);
+        bool keyTested(RepairCand const& c, bool exact) const;
+        void markTested(RepairCand const& c, bool exact);
+        void applyCand(RepairCand const& c, std::vector<std::pair<size_t, Input>>& before,
+            std::vector<std::pair<size_t, Input>>& after);
+        void revertGroup();
+        bool undoFix(AppliedFix const& fix);
+        void acceptFix(PlayLayer* pl, RepairCand const& c, bool applied);
+        void buildRepairCands(bool exact);
+        void repairRoundFailed(PlayLayer* pl);
+        int fixesHere() const;
+        bool quickTestsOk() const;
+        std::string desyncMessage(uint32_t tick) const;
+        void giveUpAt(PlayLayer* pl, uint32_t tick, std::string const& why);
 
         // analysis
         std::vector<Target> m_targets;

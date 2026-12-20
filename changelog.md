@@ -1,3 +1,10 @@
+# 1.14.0
+- Unlimited Fix Retries: Fix Desyncs / Fix Macro never give up on a desync. When the search finds nothing, it searches again twice as wide (bigger shifts, more clicks back, finer timings, bigger groups), round after round
+- The fix search is customizable (new Fix Desyncs Search settings): search order, sub-tick precision (down to 1/64 tick), max tick shift, earlier / later clicks to try, group moves and their size, moving the rest of the run, check distance, check clicks, quick tests, fixes per spot
+- More accurate fixes: Smallest Change First (your macro stays as close to what you played as possible), a fix has to hold for 1 second and through the next 2 clicks (was half a second), fixes that don't help get undone, and the fixer now also tries moving groups of clicks and the rest of the run (a macro that slipped by a tick)
+- Keep Partial Fixes: when nothing fully works, keeps the change that gets the run furthest and fixes on from there
+- Fix tests near the end of a level count reaching the end as a pass; exact tests skip ahead faster
+
 # 1.13.0
 - Count Every Input (Counting settings): nothing is skipped. Every press and release of every button (jump, left, right, both players) gets a window and a ring in every game mode, right up to the end of the run; inputs whose test replay doesn't match exactly are measured anyway; the counter gets an extra row for windows wider than your bands
 - The counter's glow pulse really glows now: a soft halo plus faint copies of the number around it, added together. No more overlapping squares (GD draws "dots" as squares, so nothing round uses them anymore)

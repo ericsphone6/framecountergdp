@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.13.0",
+	"version": "v1.14.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -76,7 +76,7 @@
 		},
 		"fix-desyncs": {
 			"name": "Fix Desyncs (experimental)",
-			"description": "Does everything it can to stop runs and macros from desyncing:\n- every attempt from the start gets the same randomness (random triggers play out the same), and rewinds and practice checkpoints restore it\n- when a replay dies early, it re-times the clicks around the death (sub-frame, up to 3 frames either way, up to 4 clicks back) until the run survives, and saves the fixed run\n- Replay and Render check (and fix) a run before playing it\n- Fix Macro in the counter menu does the check on its own\nOff by default: it changes your run's inputs and the game's randomness, so bugs may happen.",
+			"description": "Does everything it can to stop runs and macros from desyncing:\n- every attempt from the start gets the same randomness (random triggers play out the same), and rewinds and practice checkpoints restore it\n- when a replay dies early, it re-times the clicks around the death until the run survives (how hard it looks is set in Fix Desyncs Search below), and saves the fixed run\n- Replay and Render check (and fix) a run before playing it\n- Fix Macro in the counter menu does the check on its own\nOff by default: it changes your run's inputs and the game's randomness, so bugs may happen.",
 			"type": "bool",
 			"default": false
 		},
@@ -112,6 +112,130 @@
 				"Max"
 			],
 			"default": "Balanced"
+		},
+		"fix-title": {
+			"type": "title",
+			"name": "Fix Desyncs Search",
+			"description": "How Fix Desyncs and Fix Macro look for a fix when a replay dies early. A wider search finds more fixes but takes longer. Stop works at any time."
+		},
+		"fix-unlimited": {
+			"name": "Unlimited Fix Retries",
+			"description": "Never give up on a desync. When nothing in the search below works, it searches again twice as wide (bigger shifts, more clicks back, finer timings, bigger groups), round after round, until a fix holds or there is nothing left to try. Hard desyncs can take a long time; Stop always works.",
+			"type": "bool",
+			"default": false
+		},
+		"fix-attempts": {
+			"name": "Fixes per Spot",
+			"description": "How many fixes the fixer may make around the same spot (a fix that didn't hold counts too) before it gives up.",
+			"type": "int",
+			"default": 4,
+			"min": 1,
+			"max": 100,
+			"enable-if": "!fix-unlimited",
+			"enable-if-description": "Unlimited Fix Retries is on"
+		},
+		"fix-order": {
+			"name": "Search Order",
+			"description": "Smallest Change First tries the tiniest changes to your inputs first, whatever click they're on, so the fixed macro stays as close to what you played as possible. Newest Click First is the old order: the click right before the death first, then the clicks around it.",
+			"type": "string",
+			"one-of": [
+				"Smallest Change First",
+				"Newest Click First"
+			],
+			"default": "Smallest Change First"
+		},
+		"fix-sub-steps": {
+			"name": "Sub-Tick Precision",
+			"description": "How finely the click before the death is re-timed inside a tick (this is how Click Between Frames clicks get their real timing back). Finer finds more exact timings but tries more.",
+			"type": "string",
+			"one-of": [
+				"1/4 Tick",
+				"1/8 Tick",
+				"1/16 Tick",
+				"1/32 Tick",
+				"1/64 Tick"
+			],
+			"default": "1/16 Tick"
+		},
+		"fix-shift-ticks": {
+			"name": "Max Tick Shift",
+			"description": "How many whole ticks (240 per second) a click may be moved earlier or later.",
+			"type": "int",
+			"default": 4,
+			"min": 1,
+			"max": 64
+		},
+		"fix-clicks-back": {
+			"name": "Earlier Clicks to Try",
+			"description": "How many clicks before the death get re-timed too (the real mistake is often a click or two earlier). More finds more, but each one adds tests.",
+			"type": "int",
+			"default": 6,
+			"min": 0,
+			"max": 500
+		},
+		"fix-next-clicks": {
+			"name": "Later Clicks to Try",
+			"description": "How many clicks after the death get tried a little earlier (the player may have died just before one).",
+			"type": "int",
+			"default": 2,
+			"min": 0,
+			"max": 32
+		},
+		"fix-group-shifts": {
+			"name": "Move Groups of Clicks",
+			"description": "Also try moving a few clicks in a row together, keeping their spacing (fixes a section that was played a little early or late).",
+			"type": "bool",
+			"default": true
+		},
+		"fix-group-size": {
+			"name": "Max Group Size",
+			"description": "The most clicks moved together in one group.",
+			"type": "int",
+			"default": 4,
+			"min": 2,
+			"max": 64,
+			"enable-if": "fix-group-shifts",
+			"enable-if-description": "Move Groups of Clicks is off"
+		},
+		"fix-tail-shifts": {
+			"name": "Move the Rest of the Run",
+			"description": "Also try moving every click from one point to the end together (fixes a macro that slipped by a tick, for example after lag).",
+			"type": "bool",
+			"default": true
+		},
+		"fix-check-ticks": {
+			"name": "Check Distance (ticks)",
+			"description": "How long a fix has to keep the run alive past the death before it's accepted (240 ticks = 1 second). Longer means fewer wrong fixes, but each test takes a bit longer.",
+			"type": "int",
+			"default": 240,
+			"min": 30,
+			"max": 2400
+		},
+		"fix-check-inputs": {
+			"name": "Check Clicks",
+			"description": "A fix also has to keep the run alive through this many clicks after the death (up to 5 extra seconds).",
+			"type": "int",
+			"default": 2,
+			"min": 0,
+			"max": 20
+		},
+		"fix-quick-tests": {
+			"name": "Quick Tests",
+			"description": "Test fixes from rewinds first (fast), and only replay from the start when none of those work. Off: every test is replayed from the start (much slower, but never fooled by a rewind that isn't exact).",
+			"type": "bool",
+			"default": true
+		},
+		"fix-partial": {
+			"name": "Keep Partial Fixes",
+			"description": "When nothing fully works, keep the change that got the run furthest past the death (at least a quarter of a second further, checked from the start) and keep fixing from there.",
+			"type": "bool",
+			"default": true
+		},
+		"fix-undo": {
+			"name": "Undo Fixes That Don't Help",
+			"description": "If the run still dies at the same spot after a fix, put those clicks back the way they were before trying something else, so useless changes don't pile up in your macro.",
+			"type": "bool",
+			"default": true
 		},
 		"macros-title": {
 			"name": "Macros",
