@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <set>
 #include <string>
@@ -429,6 +430,7 @@ namespace fpc {
         m_groupBackup.clear();
         m_lastFix.reset();
         g().forceSeedLock = rec.seedLocked; // replay it with the randomness it was recorded with
+        g().seedValue = rec.seed;
         m_rollHist.clear();
         m_rollIdx = -1;
         m_roll = {};
@@ -488,7 +490,11 @@ namespace fpc {
     void Analyzer::teardown(PlayLayer* pl) {
         this->revertGroup();
         m_lastFix.reset();
+        m_importCheck = false;
+        m_calibrating = false;
+        m_calNote.clear();
         g().forceSeedLock = false;
+        g().seedValue = 0x5EED5EEDull;
         m_fixOnly = false;
         m_then = nullptr;
         m_rollHist.clear();
@@ -565,6 +571,11 @@ namespace fpc {
                 return fmt::format("Fixing a desync at tick {} ({}try {}/{}{})", m_repairDeath,
                     m_fixDesyncs && m_fix.unlimited ? fmt::format("round {}, ", m_fixRound + 1) : std::string(),
                     m_repairPos + 1, m_repairCands.size(), m_exactRepair ? ", exact" : "");
+            case Mode::Calibrate: {
+                uint32_t last = m_calBase.empty() ? 1 : std::max<uint32_t>(1, m_calBase.back().tick);
+                int pct = static_cast<int>(std::min(100.0, 100.0 * g().tick / last));
+                return fmt::format("Checking the imported macro... {}% (test {})", pct, m_calPos + 1);
+            }
             case Mode::Walk:
             case Mode::Leg: {
                 size_t total = m_targets.size();
@@ -665,7 +676,8 @@ namespace fpc {
             default: break;
         }
 
-        if (m_mode == Mode::Capture || m_mode == Mode::Repair || m_mode == Mode::Walk || m_mode == Mode::Leg) {
+        if (m_mode == Mode::Capture || m_mode == Mode::Repair || m_mode == Mode::Walk || m_mode == Mode::Leg ||
+            m_mode == Mode::Calibrate) {
             this->injectDue(pl, c);
         }
     }
@@ -691,6 +703,10 @@ namespace fpc {
             case Mode::Start: {
                 this->saveStats(pl);
                 this->mute();
+                if (m_calibrating) {
+                    this->beginCalibration(pl);
+                    return 0;
+                }
                 this->resetFromStart(pl);
                 m_ovIdx = -1;
         m_ovRelIdx = -1;
@@ -773,6 +789,22 @@ namespace fpc {
                     return clampSteps(static_cast<int64_t>(m_repairQuiet) - 2 - G.tick, 64);
                 }
                 return clampSteps(static_cast<int64_t>(m_legEnd) - G.tick, 12);
+            }
+
+            case Mode::Calibrate: {
+                if (m_ended && (!m_died || m_deathTick >= m_endTick)) {
+                    this->endCalVariant(pl, m_endTick, true); // finished the level
+                    return this->running() ? 0 : -1;
+                }
+                if (m_died) {
+                    this->endCalVariant(pl, m_deathTick, false);
+                    return this->running() ? 0 : -1;
+                }
+                if (G.tick >= m_limit) {
+                    this->endCalVariant(pl, G.tick, true); // still alive well after the last click
+                    return this->running() ? 0 : -1;
+                }
+                return clampSteps(static_cast<int64_t>(m_limit) - G.tick, 32);
             }
 
             case Mode::Walk: {
@@ -1403,6 +1435,157 @@ namespace fpc {
         log::info("Saved the fixed run for {} ({} fixes)", m_key, m_repairs);
     }
 
+    // ============================================================ import check
+
+    bool Analyzer::startImportCheck(PlayLayer* pl, Recording const& rec, ImportCheck const& opts, std::string& error,
+        std::function<void()> then) {
+        if (this->running()) {
+            error = "Already counting.";
+            return false;
+        }
+        m_importCheck = true;
+        m_calibrating = true;
+        m_cal = opts;
+        if (this->startFix(pl, rec, error, std::move(then))) return true;
+        m_importCheck = false;
+        m_calibrating = false;
+        return false;
+    }
+
+    bool Analyzer::shiftedInputs(double offset, std::vector<Input>& out) const {
+        out = m_calBase;
+        if (offset == 0.0) return true;
+        for (auto& in : out) {
+            double t = in.time() + offset;
+            if (t < 1.0) return false; // the first click would land before the run starts
+            placeAt(in, t);
+        }
+        return true;
+    }
+
+    void Analyzer::beginCalibration(PlayLayer* pl) {
+        m_calBase = m_inputs;
+        m_calQueue.assign(1, CalVariant{}); // first: exactly as imported
+        m_calPos = 0;
+        m_calStage = 0;
+        m_calHasBest = false;
+        m_calBestReach = 0;
+        m_calBestThrough = false;
+        m_calNote.clear();
+        log::info("Checking the imported macro ({} inputs{})", m_calBase.size(), m_cal.hasSeed ? ", has its own seed" : "");
+        this->startCalVariant(pl);
+    }
+
+    // runs the next test, or ends the check
+    void Analyzer::startCalVariant(PlayLayer* pl) {
+        for (;;) {
+            if (m_calPos >= m_calQueue.size()) {
+                if (m_calStage == 0 && m_cal.hasSeed) {
+                    // the random seed the bot set at the start of the attempt
+                    m_calStage = 1;
+                    m_calQueue.push_back({0.0, true});
+                    continue;
+                }
+                if (m_calStage <= 1) {
+                    // the whole macro a little earlier / later (with whichever seed did better)
+                    m_calStage = 2;
+                    bool seed = m_calHasBest && m_calBest.macroSeed;
+                    for (double off : {-1.0, 1.0, -2.0, 2.0, -0.5, 0.5, -3.0, 3.0}) m_calQueue.push_back({off, seed});
+                    continue;
+                }
+                this->finishCalibration(pl);
+                return;
+            }
+            std::vector<Input> shifted;
+            if (this->shiftedInputs(m_calQueue[m_calPos].offset, shifted)) {
+                m_inputs = std::move(shifted);
+                break;
+            }
+            m_calPos++;
+        }
+        auto const& v = m_calQueue[m_calPos];
+        auto& G = g();
+        G.forceSeedLock = v.macroSeed || m_rec.seedLocked;
+        G.seedValue = v.macroSeed ? m_cal.seed : m_rec.seed;
+        m_ovIdx = -1;
+        m_ovRelIdx = -1;
+        this->resetFromStart(pl);
+        m_mode = Mode::Calibrate;
+    }
+
+    void Analyzer::endCalVariant(PlayLayer* pl, uint32_t reach, bool through) {
+        auto v = m_calQueue[m_calPos];
+        log::info("Import check: {:+.2f} ticks{}: {}", v.offset, v.macroSeed ? ", macro seed" : "",
+            through ? std::string("plays through") : fmt::format("desyncs at tick {}", reach));
+        // a change has to get clearly further (an eighth of a second) to beat what came before it
+        bool better = !m_calHasBest || (through && !m_calBestThrough) ||
+            (!m_calBestThrough && !through && reach >= m_calBestReach + 30);
+        if (better) {
+            m_calBest = v;
+            m_calBestReach = reach;
+            m_calBestThrough = through;
+            m_calHasBest = true;
+        }
+        if (through) {
+            this->finishCalibration(pl);
+            return;
+        }
+        m_calPos++;
+        this->startCalVariant(pl);
+    }
+
+    void Analyzer::endCheck(PlayLayer* pl, std::string const& msg, bool ok) {
+        auto then = std::move(m_then);
+        m_then = nullptr;
+        log::info("{}", msg);
+        this->teardown(pl);
+        g().pendingReset = true;
+        Notification::create(msg, ok ? NotificationIcon::Success : NotificationIcon::Warning, 4.f)->show();
+        if (then && ok) queueInMainThread(std::move(then));
+    }
+
+    void Analyzer::finishCalibration(PlayLayer* pl) {
+        m_calibrating = false;
+        CalVariant best = m_calHasBest ? m_calBest : CalVariant{};
+        std::vector<Input> chosen;
+        if (!this->shiftedInputs(best.offset, chosen)) chosen = m_calBase;
+        m_inputs = std::move(chosen);
+        if (best.macroSeed) {
+            m_rec.seedLocked = true;
+            m_rec.seed = m_cal.seed;
+        }
+        std::vector<std::string> notes;
+        if (best.offset != 0.0) {
+            notes.push_back(fmt::format("moved {:+g} tick{}", best.offset, std::fabs(best.offset) == 1.0 ? "" : "s"));
+        }
+        if (best.macroSeed) notes.push_back("using its own random seed");
+        m_calNote.clear();
+        if (!notes.empty()) {
+            m_calNote = "calibrated the macro (" + notes[0] + (notes.size() > 1 ? ", " + notes[1] : std::string()) + "), ";
+            m_rec.inputs = m_inputs;
+            saveRecording(m_key, m_rec);
+        }
+        Mod::get()->setSavedValue<std::string>("importcheck-" + m_key, "");
+        g().forceSeedLock = m_rec.seedLocked;
+        g().seedValue = m_rec.seed;
+
+        if (m_calBestThrough) {
+            // plays through: Replay / Render don't need to check it again
+            Mod::get()->setSavedValue<std::string>("checked-" + m_key, recordingHash(m_inputs));
+            this->endCheck(pl, "Frame Perfect Counter: " + m_calNote + "the imported macro plays through", true);
+            return;
+        }
+        if (m_cal.fixAfter) {
+            // Fix Imported Macros: on to Fix Macro, from the start, with the calibrated timing
+            log::info("Import check: still desyncs at tick {}: fixing it", m_calBestReach);
+            this->restartCapture(pl);
+            return;
+        }
+        float pct = m_rec.endTick ? 100.f * m_calBestReach / std::max<uint32_t>(1, m_calBase.empty() ? 1 : m_calBase.back().tick) : 0.f;
+        this->endCheck(pl, fmt::format("Frame Perfect Counter: {}the imported macro desyncs at tick {} (~{:.0f}%). "
+            "Use Fix Macro, or turn on Fix Imported Macros", m_calNote, m_calBestReach, std::min(pct, 100.f)), false);
+    }
+
     void Analyzer::finishCapture(PlayLayer* pl) {
         m_lastFix.reset();
         m_roll = {};
@@ -1426,6 +1609,7 @@ namespace fpc {
                 : m_repairs > 0 ? fmt::format("Frame Perfect Counter: fixed {} desync{}, the run plays through now", m_repairs,
                       m_repairs == 1 ? "" : "s")
                 : std::string("Frame Perfect Counter: the run plays through, no desyncs");
+            if (!m_calNote.empty()) msg.insert(std::strlen("Frame Perfect Counter: "), m_calNote);
             log::info("{}", msg);
             this->teardown(pl);
             g().pendingReset = true;

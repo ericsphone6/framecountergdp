@@ -39,6 +39,7 @@ namespace fpc {
         uint32_t endTick = 0;   // death tick, or the tick the end animation started
         bool completed = false; // reached the end of the level
         bool seedLocked = false; // recorded with the locked random seed: replay it with the same seed
+        uint64_t seed = 0x5EED5EEDull; // the seed it's locked to (a macro's own seed, or the counter's)
         bool valid() const { return !inputs.empty() && endTick > 0; }
     };
 
@@ -105,6 +106,7 @@ namespace fpc {
         bool pendingReset = false;    // reset the level on the next unpaused frame
         bool playbackActive = false;  // a NaN-style replay is playing
         bool forceSeedLock = false;   // the run being recorded / replayed / checked uses the locked seed
+        uint64_t seedValue = 0x5EED5EEDull; // ...this seed
         SplitState split;
 
         // moving objects: a running fingerprint of everything that moves or changes the

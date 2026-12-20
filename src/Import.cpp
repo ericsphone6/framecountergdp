@@ -1,7 +1,11 @@
 #include "Import.hpp"
+#include "Analyzer.hpp"
 
 #include <gdr/gdr.hpp>
 
+#include <Geode/binding/FLAlertLayer.hpp>
+#include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/loader/Loader.hpp>
 #include <Geode/ui/Notification.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
@@ -9,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <span>
 #include <string>
@@ -62,6 +67,13 @@ namespace fpc {
         m.levelId = rep.levelInfo.id;
         m.levelName = rep.levelInfo.name;
         m.rawFps = rep.framerate > 0 ? rep.framerate : 240.0;
+        m.hasSeed = rep.seed != 0;
+        m.seed = static_cast<uint32_t>(rep.seed);
+        m.gameVersion = rep.gameVersion;
+        m.hasLdm = true;
+        m.ldm = rep.ldm;
+        m.hasPlatformer = true;
+        m.platformer = rep.platformer;
         for (auto const& in : rep.inputs) {
             m.rec.inputs.push_back(toInput(static_cast<double>(in.frame), rep.framerate, in.button, in.player2, in.down));
             m.raw.push_back({static_cast<double>(in.frame), in.button >= 1 && in.button <= 3 ? in.button : 1, in.player2, in.down});
@@ -98,6 +110,23 @@ namespace fpc {
             auto const& level = root["level"];
             if (level.contains("id")) m.levelId = static_cast<uint32_t>(std::max(0.0, num(level["id"])));
             if (level.contains("name") && level["name"].isString()) m.levelName = level["name"].asString().unwrapOr("");
+        }
+        if (root.contains("seed") && root["seed"].isNumber()) {
+            double seed = num(root["seed"]);
+            m.hasSeed = seed != 0.0;
+            m.seed = static_cast<uint32_t>(static_cast<int64_t>(seed));
+        }
+        if (root.contains("gameVersion") && root["gameVersion"].isNumber()) {
+            double v = num(root["gameVersion"]);
+            m.gameVersion = static_cast<int>(v < 100.0 ? std::lround(v * 10000.0) : std::lround(v)); // 2.2074 or 22074
+        }
+        if (root.contains("ldm")) {
+            m.hasLdm = true;
+            m.ldm = flag(root["ldm"]);
+        }
+        if (root.contains("platformer")) {
+            m.hasPlatformer = true;
+            m.platformer = flag(root["platformer"]);
         }
         auto inputs = root["inputs"].asArray();
         if (inputs.isErr()) return geode::Err(std::string("bad \"inputs\" list"));
@@ -280,18 +309,120 @@ namespace fpc {
         return importMacro(bytes.unwrap());
     }
 
-    void useMacro(PlayLayer* pl, ImportedMacro const& m, std::string const& fileName, std::string const& prefix) {
+    // Mods that change physics or how clicks are handled: a macro recorded without them
+    // (or with different settings) desyncs while they're active
+    static constexpr std::pair<char const*, char const*> kPhysicsMods[] = {
+        {"syzzi.click_between_frames", "Click Between Frames"},
+        {"solargd.input-buffer", "Input Buffer"},
+        {"zilko.xdbot", "xdBot"},
+        {"fig.zbot", "zBot"},
+        {"adrian.pekobot", "PekoBot"},
+        {"eclipse.eclipse-menu", "Eclipse Menu"},
+        {"absolllute.megahack", "Mega Hack"},
+        {"prevter.openhack", "OpenHack"},
+        {"tobyadd.gdh", "GDH"},
+        {"thesillydoggo.qolmod", "QOLMod"},
+    };
+
+    std::vector<std::string> macroWarnings(PlayLayer* pl, ImportedMacro const& m) {
+        std::vector<std::string> out;
+        auto* level = pl ? pl->m_level : nullptr;
+        if (level && m.levelId != 0) {
+            int here = level->m_levelID.value();
+            if (here > 0 && static_cast<uint32_t>(here) != m.levelId) {
+                out.push_back(fmt::format("It says it was recorded on another level{} (ID {}), this one is ID {}.",
+                    m.levelName.empty() ? std::string() : " (\"" + m.levelName + "\")", m.levelId, here));
+            }
+        }
+        if (std::fabs(m.fps - 240.0) > 0.01) {
+            out.push_back(fmt::format("It was recorded at {:.0f} TPS (physics bypass). GD runs at 240 TPS, so the physics "
+                "aren't the same: the clicks keep their timing, but it may still desync.", m.fps));
+        }
+        if (m.gameVersion > 0 && m.gameVersion < 22000) {
+            out.push_back(fmt::format("It was recorded on GD {}.{} (before 2.2): the physics changed since then.",
+                m.gameVersion / 10000, m.gameVersion % 10000));
+        }
+        if (level && m.hasLdm && level->m_lowDetailMode && m.ldm != level->m_lowDetailModeToggled) {
+            out.push_back(fmt::format("It was recorded with Low Detail Mode {}, but it's {} here. Change it on the level's "
+                "page (the toggle under the settings button), then open the level again.",
+                m.ldm ? "on" : "off", m.ldm ? "off" : "on"));
+        }
+        if (pl && m.hasPlatformer && m.platformer != pl->m_isPlatformer) {
+            out.push_back(fmt::format("It's a {} macro, but this is a {} level.", m.platformer ? "platformer" : "classic",
+                pl->m_isPlatformer ? "platformer" : "classic"));
+        }
+        std::string mods;
+        for (auto const& [id, name] : kPhysicsMods) {
+            if (!Loader::get()->isModLoaded(id)) continue;
+            if (!mods.empty()) mods += ", ";
+            mods += name;
+        }
+        if (!mods.empty()) {
+            out.push_back("These mods can change physics or clicks: " + mods + ". Turn off their TPS / physics bypass, "
+                "speedhack, noclip, input changes and macro playback while checking, counting or replaying.");
+        }
+        return out;
+    }
+
+    // "importcheck-<level>" = "<inputs hash>|<macro seed>": the run is an import that wasn't checked yet
+    bool importCheckPending(std::string const& key, Recording const& rec) {
+        if (!settingBool("import-check")) return false;
+        auto marker = Mod::get()->getSavedValue<std::string>("importcheck-" + key, "");
+        if (marker.empty()) return false;
+        return marker.substr(0, marker.find('|')) == recordingHash(rec.inputs);
+    }
+
+    bool startImportCheck(PlayLayer* pl, std::function<void()> then, std::string& error) {
+        if (!pl) {
+            error = "Not in a level.";
+            return false;
+        }
+        auto key = levelKey(pl);
+        Recording rec;
+        if (!loadRecording(key, rec)) {
+            error = "This level has no run to check.";
+            return false;
+        }
+        Analyzer::ImportCheck opts;
+        auto marker = Mod::get()->getSavedValue<std::string>("importcheck-" + key, "");
+        if (auto bar = marker.find('|'); bar != std::string::npos && bar + 1 < marker.size()) {
+            opts.seed = std::strtoull(marker.c_str() + bar + 1, nullptr, 10);
+            opts.hasSeed = opts.seed != 0;
+        }
+        opts.fixAfter = settingBool("import-fix");
+        return Analyzer::get().startImportCheck(pl, rec, opts, error, std::move(then));
+    }
+
+    void useMacro(PlayLayer* pl, ImportedMacro const& m, std::string const& fileName, std::string const& prefix,
+        bool explicitImport) {
         if (!pl) return;
         if (m.rec.inputs.empty()) {
             Notification::create("That macro has no inputs", NotificationIcon::Warning)->show();
             return;
         }
-        saveRecording(levelKey(pl), m.rec);
+        auto key = levelKey(pl);
+        saveRecording(key, m.rec);
+        // checked when it's first used (or right away, for macros picked by hand)
+        Mod::get()->setSavedValue<std::string>("importcheck-" + key,
+            fmt::format("{}|{}", recordingHash(m.rec.inputs), m.hasSeed ? std::to_string(m.seed) : std::string()));
         auto msg = fmt::format("{} {} ({}, {} inputs{}{})", prefix, fileName, m.format, m.inputs,
             std::fabs(m.fps - 240.0) > 0.01 ? fmt::format(", {:.0f} TPS mapped to 240", m.fps) : std::string(),
             m.bot.empty() ? std::string() : ", recorded with " + m.bot);
         log::info("{}", msg);
         Notification::create(msg, NotificationIcon::Success, 4.f)->show();
+
+        auto warnings = macroWarnings(pl, m);
+        for (auto const& w : warnings) log::warn("Macro warning: {}", w);
+        if (warnings.empty() || !settingBool("import-warnings")) return;
+        if (explicitImport) {
+            std::string text = "This macro may desync here:";
+            for (auto const& w : warnings) text += "\n- " + w;
+            FLAlertLayer::create(nullptr, "Macro Warnings", text, "OK", nullptr, 420.f)->show();
+        } else {
+            Notification::create(fmt::format("Macro warning: {}{}", warnings.front(),
+                warnings.size() > 1 ? fmt::format(" (+{} more in the log)", warnings.size() - 1) : std::string()),
+                NotificationIcon::Warning, 5.f)->show();
+        }
     }
 
     void pickAndImportMacro(geode::Function<void()> onDone) {

@@ -27,6 +27,7 @@ namespace fpc {
         }
         m_inputs = rec.inputs;
         m_seedLocked = rec.seedLocked;
+        m_seed = rec.seed;
         std::stable_sort(m_inputs.begin(), m_inputs.end(), [](Input const& a, Input const& b) {
             return a.tick < b.tick;
         });
@@ -76,6 +77,7 @@ namespace fpc {
         m_resetting = true;
         G.split = {};
         G.forceSeedLock = m_seedLocked; // same randomness as when it was recorded
+        G.seedValue = m_seed;
         pl->m_checkpointArray->removeAllObjects();
         pl->resetLevel(); // from the start (or the start pos the run was recorded from)
         m_resetting = false;
@@ -97,6 +99,7 @@ namespace fpc {
         G.playbackActive = false;
         G.split = {};
         G.forceSeedLock = false;
+        G.seedValue = 0x5EED5EEDull;
         if (wasActive) {
             this->restoreStats(pl);
             if (restart) G.pendingReset = true;

@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.14.0",
+	"version": "v1.15.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -268,6 +268,26 @@
 		"recorder-check": {
 			"name": "Check Recorded Macros",
 			"description": "After a macro is saved, replay it from the start and fix any desync (like Fix Macro), then write the file again. Runs right after Stop & Save, or when you restart after beating the level.",
+			"type": "bool",
+			"default": true
+		},
+		"import-check": {
+			"name": "Check Imported Macros",
+			"description": "Prevents desyncs before you use a macro. A macro you import (or that's found for the level) gets played through once from the start, fast and muted, before it's used. If it doesn't play through, it tries the macro's own random seed (GDR macros save it) and the whole macro moved a little earlier or later (bots disagree on which tick a click belongs to), and keeps whatever plays furthest. Macros you pick are checked right away; macros found automatically are checked the first time you Count, Replay or Render.",
+			"type": "bool",
+			"default": true
+		},
+		"import-fix": {
+			"name": "Fix Imported Macros",
+			"description": "If an imported macro still desyncs after that, fix it like Fix Macro does (the Fix Desyncs Search settings apply), and save the fixed run.",
+			"type": "bool",
+			"default": true,
+			"enable-if": "import-check",
+			"enable-if-description": "Check Imported Macros is off"
+		},
+		"import-warnings": {
+			"name": "Import Warnings",
+			"description": "When you import a macro, warns about anything that makes it likely to desync here: it was recorded on another level, with physics bypass (not 240 TPS), on GD 2.1 or older, with Low Detail Mode set differently, for platformer or classic when this level is the other one, or loaded mods that change physics or clicks (Click Between Frames, Input Buffer, bot and hack menus).",
 			"type": "bool",
 			"default": true
 		},

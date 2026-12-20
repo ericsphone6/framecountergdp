@@ -74,7 +74,7 @@ namespace fpc {
 
     class Analyzer {
     public:
-        enum class Mode { Idle, Start, Capture, Repair, Walk, Leg };
+        enum class Mode { Idle, Start, Capture, Repair, Walk, Leg, Calibrate };
         // How a test run gets back to the moment before a jump:
         // Auto: GD checkpoints, but a jump whose moving objects don't come back exactly
         //       is re-simulated from the start of the level instead
@@ -89,6 +89,17 @@ namespace fpc {
         // Fix Macro: only play the run through, fixing desyncs, and save it (no counting).
         // then() runs afterwards (on the main thread) if it worked.
         bool startFix(PlayLayer* pl, Recording const& rec, std::string& error, std::function<void()> then);
+        // Check Imported Macros: plays a freshly imported macro from the start. If it doesn't play
+        // through, tries the macro's own random seed and the whole macro a little earlier / later
+        // (bots disagree on which tick a click belongs to), keeps what plays furthest, then
+        // (fixAfter) fixes the rest like Fix Macro. `then` runs if it ends up playing through.
+        struct ImportCheck {
+            bool hasSeed = false;
+            uint64_t seed = 0;
+            bool fixAfter = true;
+        };
+        bool startImportCheck(PlayLayer* pl, Recording const& rec, ImportCheck const& opts, std::string& error,
+            std::function<void()> then);
         bool fixing() const { return m_fixOnly && this->running(); }
         void cancel(PlayLayer* pl, std::string const& why, bool levelClosing);
 
@@ -254,6 +265,30 @@ namespace fpc {
         };
         std::optional<AppliedFix> m_lastFix;
         uint32_t m_repairQuiet = 0;  // nothing can differ before this tick in a repair test
+
+        // import check
+        struct CalVariant {
+            double offset = 0;      // every click moved by this many ticks
+            bool macroSeed = false; // the macro's own random seed
+        };
+        bool m_importCheck = false;
+        bool m_calibrating = false;
+        ImportCheck m_cal;
+        std::vector<Input> m_calBase; // the clicks as imported
+        std::vector<CalVariant> m_calQueue;
+        size_t m_calPos = 0;
+        int m_calStage = 0;
+        bool m_calHasBest = false;
+        CalVariant m_calBest;
+        uint32_t m_calBestReach = 0;
+        bool m_calBestThrough = false;
+        std::string m_calNote;
+        void beginCalibration(PlayLayer* pl);
+        void startCalVariant(PlayLayer* pl);
+        void endCalVariant(PlayLayer* pl, uint32_t reach, bool through);
+        void finishCalibration(PlayLayer* pl);
+        bool shiftedInputs(double offset, std::vector<Input>& out) const;
+        void endCheck(PlayLayer* pl, std::string const& msg, bool ok);
         void loadFixConfig();
         static std::tuple<int, int, int64_t> candKey(RepairCand const& c);
         bool keyTested(RepairCand const& c, bool exact) const;

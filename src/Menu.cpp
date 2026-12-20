@@ -340,9 +340,39 @@ namespace fpc {
         }
 
         void onFindMacros(CCObject*) {
-            openMacroFinder([] {
-                if (auto* popup = typeinfo_cast<CounterPopup*>(findCounterPopup())) popup->refresh();
-            });
+            openMacroFinder([] { CounterPopup::checkAfterImport(); });
+        }
+
+        // Check Imported Macros: a macro picked by hand gets played through right away
+        static void checkAfterImport() {
+            auto* pl = PlayLayer::get();
+            auto* popup = typeinfo_cast<CounterPopup*>(findCounterPopup());
+            Recording rec;
+            auto key = pl ? levelKey(pl) : std::string();
+            if (!pl || !loadRecording(key, rec) || !importCheckPending(key, rec) || Analyzer::get().running() ||
+                Playback::get().active()) {
+                if (popup) popup->refresh();
+                return;
+            }
+            std::string error;
+            if (!startImportCheck(pl, nullptr, error)) {
+                log::warn("Couldn't check the imported macro: {}", error);
+                if (popup) popup->refresh();
+                return;
+            }
+            Notification::create("Frame Perfect Counter: checking the imported macro...", NotificationIcon::Loading, 2.f)->show();
+            if (popup) popup->onClose(nullptr);
+            resumeLevel();
+        }
+
+        // after the import check: count it like from the menu
+        static void startCountAfterCheck() {
+            auto* pl = PlayLayer::get();
+            if (!pl) return;
+            Recording rec;
+            if (!loadRecording(levelKey(pl), rec)) return;
+            std::string error;
+            if (!Analyzer::get().start(pl, rec, error)) FLAlertLayer::create("Frame Perfect Counter", error, "OK")->show();
         }
 
         enum class Start { Count, Replay, Render };
@@ -354,6 +384,25 @@ namespace fpc {
             loadRecording(levelKey(pl), rec);
             std::string error;
             bool ok = false;
+            if (importCheckPending(levelKey(pl), rec)) {
+                // an imported macro that wasn't played through yet: check (and calibrate / fix) it first
+                std::function<void()> then;
+                if (mode == Start::Count) {
+                    then = [] { startCountAfterCheck(); };
+                } else {
+                    bool render = mode == Start::Render;
+                    then = [render] { startReplayAfterFix(render); };
+                }
+                if (startImportCheck(pl, std::move(then), error)) {
+                    Notification::create("Frame Perfect Counter: checking the imported macro first...",
+                        NotificationIcon::Loading, 2.f)->show();
+                    this->onClose(nullptr);
+                    resumeLevel();
+                    return true;
+                }
+                FLAlertLayer::create("Frame Perfect Counter", error, "OK")->show();
+                return false;
+            }
             if (mode == Start::Count) {
                 ok = Analyzer::get().start(pl, rec, error);
             } else if (fixDesyncs() && !runChecked(levelKey(pl), rec)) {
@@ -434,9 +483,7 @@ namespace fpc {
         }
 
         void onImport(CCObject*) {
-            pickAndImportMacro([] {
-                if (auto* popup = typeinfo_cast<CounterPopup*>(findCounterPopup())) popup->refresh();
-            });
+            pickAndImportMacro([] { CounterPopup::checkAfterImport(); });
         }
 
         void onStopCount(CCObject*) {

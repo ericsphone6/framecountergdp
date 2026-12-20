@@ -235,7 +235,7 @@ namespace fpc {
             if (loadRecording(key, rec)) return;   // got a run meanwhile
             for (auto const& f : scan.found) {
                 if (f.match < 2 || !f.macro) continue; // only macros that say they're for this level
-                useMacro(now, *f.macro, f.file, fmt::format("Found a macro for this level ({}):", f.source));
+                useMacro(now, *f.macro, f.file, fmt::format("Found a macro for this level ({}):", f.source), false);
                 return;
             }
         });

@@ -91,7 +91,8 @@ namespace fpc {
             out += fmt::format("{},{:.6f},{},{},{};", in.tick, in.frac, in.down ? 1 : 0, in.button, in.p1 ? 1 : 0);
         }
         Mod::get()->setSavedValue<std::string>("rec-" + key, out);
-        Mod::get()->setSavedValue<std::string>("recflags-" + key, rec.seedLocked ? "seed" : "");
+        Mod::get()->setSavedValue<std::string>("recflags-" + key, !rec.seedLocked ? std::string()
+            : rec.seed == 0x5EED5EEDull ? std::string("seed") : fmt::format("seed:{}", rec.seed));
     }
 
     bool loadRecording(std::string const& key, Recording& out) {
@@ -102,7 +103,11 @@ namespace fpc {
         if (head.size() < 3 || head[0] != "1") return false;
         out.endTick = static_cast<uint32_t>(std::strtoul(head[1].c_str(), nullptr, 10));
         out.completed = head[2] == "1";
-        out.seedLocked = Mod::get()->getSavedValue<std::string>("recflags-" + key, "").find("seed") != std::string::npos;
+        auto flags = Mod::get()->getSavedValue<std::string>("recflags-" + key, "");
+        out.seedLocked = flags.find("seed") != std::string::npos;
+        if (auto at = flags.find("seed:"); at != std::string::npos) {
+            out.seed = std::strtoull(flags.c_str() + at + 5, nullptr, 10);
+        }
         if (head.size() >= 4) {
             for (auto const& rec : split(head[3], ';')) {
                 unsigned tick = 0;
@@ -492,8 +497,8 @@ namespace fpc {
     void lockRandomSeed(GJBaseGameLayer* layer) {
         if (!layer || !seedLockOn()) return;
         RngState s;
-        s.fast = 0x5EED5EEDull;
-        s.seed = 0x5EED5EEDull;
+        s.fast = g().seedValue;
+        s.seed = g().seedValue;
         s.valid = true;
         applyRng(layer, s);
     }

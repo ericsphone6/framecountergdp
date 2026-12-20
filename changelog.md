@@ -1,3 +1,10 @@
+# 1.15.0
+- Desyncs are prevented when macros are loaded (Check Imported Macros, on by default): an imported macro gets played through once from the start, fast and muted, before it's used. If it doesn't play through, the counter tries the macro's own random seed and the whole macro a tick or two (or half a tick) earlier / later, since bots disagree on which tick a click belongs to, and keeps whatever plays furthest
+- Fix Imported Macros: if it still desyncs after that, it gets fixed like Fix Macro does
+- Macros you pick are checked right away; macros found automatically are checked the first time you Count, Replay or Render
+- Import Warnings: warns when a macro was recorded on another level, with physics bypass, on GD 2.1 or older, with Low Detail Mode set differently, for the wrong level type (platformer / classic), or when mods that change physics or clicks are loaded (Click Between Frames, Input Buffer, bot and hack menus)
+- GDR macros keep their random seed, Low Detail Mode, platformer and game version info; runs remember which random seed they replay with
+
 # 1.14.0
 - Unlimited Fix Retries: Fix Desyncs / Fix Macro never give up on a desync. When the search finds nothing, it searches again twice as wide (bigger shifts, more clicks back, finer timings, bigger groups), round after round
 - The fix search is customizable (new Fix Desyncs Search settings): search order, sub-tick precision (down to 1/64 tick), max tick shift, earlier / later clicks to try, group moves and their size, moving the rest of the run, check distance, check clicks, quick tests, fixes per spot
