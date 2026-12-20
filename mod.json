@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.12.0",
+	"version": "v1.13.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -56,6 +56,12 @@
 			"description": "In ship, wave, swing and robot (where how long you hold matters) every release gets its own window and ring too, like the wave turns in NaN-style videos. In cube, ball, UFO and spider releases don't change anything, so a click moves as a whole there.",
 			"type": "bool",
 			"default": true
+		},
+		"count-every-input": {
+			"name": "Count Every Input",
+			"description": "Don't skip anything: every press and release of every button (jump, left, right, both players) gets a window and a ring, in every game mode, right up to the end of the run. Inputs whose test replay doesn't match exactly are measured anyway instead of skipped, and the counter gets an extra row for windows wider than your bands.",
+			"type": "bool",
+			"default": false
 		},
 		"rewind-mode": {
 			"name": "Moving Objects",

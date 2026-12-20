@@ -464,6 +464,10 @@ $on_mod(Loaded) {
     };
     listenForSettingChanges<std::string>("hud-bands", bands);
     listenForSettingChanges<std::string>("cbf-bands", bands);
+    listenForSettingChanges<bool>("count-every-input", +[](bool) {
+        fpc::bandsChanged();
+        fpc::g().markersDirty = true;
+    });
 
     // "Macro Converter" row in the mod settings (works outside levels too)
     ButtonSettingPressedEventV3(Mod::get(), "macro-converter").listen([](std::string_view) {

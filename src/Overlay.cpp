@@ -42,27 +42,49 @@ namespace fpc {
 
     static constexpr ccColor3B kWhite{255, 255, 255};
 
-    // Soft round glow: stacked translucent discs, densest in the middle.
-    static void drawGlow(CCDrawNode* d, float radius, ccColor3B color, float strength) {
-        d->clear();
-        if (strength <= 0.01f) return;
-        constexpr int steps = 10;
-        for (int i = 0; i < steps; i++) {
-            float t = 1.f - static_cast<float>(i) / steps;
-            d->drawDot({0.f, 0.f}, radius * t, to4F(color, 0.085f * strength));
+    // GD's CCDrawNode::drawDot draws a square, and drawSegment has square ends, so
+    // everything round here is built from polygons.
+    static constexpr int kCircleSides = 40;
+
+    static void circlePoints(std::array<CCPoint, kCircleSides>& pts, float rx, float ry) {
+        for (int i = 0; i < kCircleSides; i++) {
+            float a = 6.2831853f * static_cast<float>(i) / kCircleSides;
+            pts[i] = CCPoint(std::cos(a) * rx, std::sin(a) * ry);
         }
     }
 
-    // A ring as short round-capped segments (smooth edges), dark rim under the color.
-    static void drawRing(CCDrawNode* d, float radius, float width, ccColor3B color) {
-        constexpr int n = 40;
-        std::array<CCPoint, n + 1> pts;
-        for (int i = 0; i <= n; i++) {
-            float a = 6.2831853f * static_cast<float>(i) / n;
-            pts[i] = CCPoint(std::cos(a) * radius, std::sin(a) * radius);
+    static void fillEllipse(CCDrawNode* d, float rx, float ry, ccColor4F color) {
+        std::array<CCPoint, kCircleSides> pts;
+        circlePoints(pts, rx, ry);
+        d->drawPolygon(pts.data(), kCircleSides, color, 0.f, ccColor4F{0.f, 0.f, 0.f, 0.f});
+    }
+
+    // Soft glow: nested ellipses, faint at the edge and brighter towards the middle
+    static void drawGlow(CCDrawNode* d, float rx, float ry, ccColor3B color, float strength) {
+        d->clear();
+        if (strength <= 0.01f) return;
+        constexpr int layers = 14;
+        for (int i = 0; i < layers; i++) {
+            float t = 1.f - static_cast<float>(i) / layers; // 1 .. 1/layers
+            fillEllipse(d, rx * t, ry * t, to4F(color, 0.05f * strength));
         }
-        for (int i = 0; i < n; i++) d->drawSegment(pts[i], pts[i + 1], width / 2.f + 0.9f, ccColor4F{0.03f, 0.03f, 0.05f, 1.f});
-        for (int i = 0; i < n; i++) d->drawSegment(pts[i], pts[i + 1], width / 2.f, to4F(color, 1.f));
+    }
+
+    // A ring as a strip of quads (no overlaps), a dark rim under the color
+    static void ringStrip(CCDrawNode* d, float inner, float outer, ccColor4F color) {
+        std::array<CCPoint, kCircleSides> in, out;
+        circlePoints(in, inner, inner);
+        circlePoints(out, outer, outer);
+        for (int i = 0; i < kCircleSides; i++) {
+            int j = (i + 1) % kCircleSides;
+            CCPoint quad[4] = {in[i], out[i], out[j], in[j]};
+            d->drawPolygon(quad, 4, color, 0.f, ccColor4F{0.f, 0.f, 0.f, 0.f});
+        }
+    }
+
+    static void drawRing(CCDrawNode* d, float radius, float width, ccColor3B color) {
+        ringStrip(d, radius - width / 2.f - 0.9f, radius + width / 2.f + 0.9f, ccColor4F{0.03f, 0.03f, 0.05f, 1.f});
+        ringStrip(d, radius - width / 2.f, radius + width / 2.f, to4F(color, 1.f));
     }
 
     // ============================================================ click ring
@@ -85,7 +107,7 @@ namespace fpc {
             constexpr float radius = 10.f;
             constexpr float width = 3.4f;
             auto* draw = makeDrawNode(kAlphaBlend);
-            draw->drawDot({0.f, 0.f}, radius - width / 2.f, ccColor4F{0.f, 0.f, 0.f, 0.22f});
+            fillEllipse(draw, radius - width / 2.f - 0.9f, radius - width / 2.f - 0.9f, ccColor4F{0.f, 0.f, 0.f, 0.22f});
             drawRing(draw, radius, width, color);
             this->addChild(draw);
             if (showNumber) {
@@ -127,7 +149,11 @@ namespace fpc {
         CCLabelBMFont* nameLabel = nullptr;
         CCLabelBMFont* numLabel = nullptr;
         CCDrawNode* glow = nullptr;
+        std::vector<CCLabelBMFont*> bloom; // faint copies around the number: a glow shaped like the digits
     };
+
+    // where the bloom copies sit around the number (unit circle, two rings)
+    static constexpr int kBloomCopies = 12;
 
     static constexpr float kPulseTime = 0.45f;
 
@@ -264,7 +290,15 @@ namespace fpc {
                 row.numLabel = CCLabelBMFont::create("0", "bigFont.fnt");
                 row.numLabel->setColor(row.color);
                 row.numLabel->setAnchorPoint({0.f, 0.5f});
-                m_hudRoot->addChild(row.numLabel, 1);
+                m_hudRoot->addChild(row.numLabel, 2);
+                for (int k = 0; k < kBloomCopies; k++) {
+                    auto* copy = CCLabelBMFont::create("0", "bigFont.fnt");
+                    copy->setAnchorPoint({0.f, 0.5f});
+                    copy->m_blendFunc = kAddBlend; // light adds up: it glows
+                    copy->setVisible(false);
+                    m_hudRoot->addChild(copy, 1);
+                    row.bloom.push_back(copy);
+                }
             }
         }
 
@@ -378,7 +412,9 @@ namespace fpc {
                 int value = counting ? row.total : row.passed;
                 if (row.shown >= 0 && value > row.shown) row.pulse = 0.f; // a new one: glow
                 if (row.shown != value) {
-                    row.numLabel->setString(std::to_string(value).c_str());
+                    auto text = std::to_string(value);
+                    row.numLabel->setString(text.c_str());
+                    for (auto* copy : row.bloom) copy->setString(text.c_str());
                     row.shown = value;
                 }
                 row.pulse += dt;
@@ -395,9 +431,25 @@ namespace fpc {
                 if (f > 0.f || row.glowing) {
                     auto size = row.numLabel->getScaledContentSize();
                     float h = std::max(size.height, 1.f);
+                    // soft halo behind the number
                     row.glow->setPosition({x0 + numX + size.width / 2.f, y});
-                    row.glow->setScaleX(std::max(1.f, size.width / h * 0.85f));
-                    drawGlow(row.glow, h * 0.95f, mix(row.color, kWhite, 0.65f), f);
+                    drawGlow(row.glow, size.width / 2.f + h * 0.55f, h * 0.75f, mix(row.color, kWhite, 0.55f), f);
+                    // and faint copies of the number around it, added together
+                    auto bloomColor = mix(row.color, kWhite, 0.6f);
+                    float numScale = textScale * (1.f + 0.12f * f);
+                    for (int k = 0; k < kBloomCopies; k++) {
+                        auto* copy = row.bloom[static_cast<size_t>(k)];
+                        bool on = f > 0.f;
+                        copy->setVisible(on);
+                        if (!on) continue;
+                        float ring = k < 8 ? 1.f : 2.f;
+                        float a = 6.2831853f * static_cast<float>(k % 8) / 8.f + (k < 8 ? 0.f : 0.39f);
+                        float r = (1.1f + 1.3f * ring) * s * (0.6f + 0.4f * f);
+                        copy->setScale(numScale);
+                        copy->setColor(bloomColor);
+                        copy->setOpacity(static_cast<GLubyte>(255.f * f * (k < 8 ? 0.32f : 0.18f)));
+                        copy->setPosition({x0 + numX + std::cos(a) * r, y + std::sin(a) * r});
+                    }
                     row.glowing = f > 0.f;
                 }
             }
@@ -550,8 +602,11 @@ namespace fpc {
                     auto const& a = (*trail)[i - 1];
                     auto const& b = (*trail)[i];
                     if (b.gap) continue;
+                    // solid (not see-through): GD draws segment ends square, overlapping
+                    // see-through ends would show as brighter dots
                     float age = static_cast<float>(i) / static_cast<float>(n);
-                    m_pathDraw->drawSegment(a.pos, b.pos, 0.55f, ccColor4F{0.93f, 0.93f, 0.93f, 0.15f + 0.7f * age});
+                    float v = 0.35f + 0.58f * age;
+                    m_pathDraw->drawSegment(a.pos, b.pos, 0.55f, ccColor4F{v, v, v, 1.f});
                 }
             }
         }
@@ -581,8 +636,8 @@ namespace fpc {
                 if (r.x < px - 40.f || r.x > px + 520.f) continue;
                 if (r.tick <= g().tick && r.x < px) continue; // already played
                 auto const& rp = set.paths[i];
-                ccColor4F ok{1.f, 0.9f, 0.15f, 0.95f};
-                ccColor4F bad{1.f, 0.3f, 0.3f, 0.75f};
+                ccColor4F ok{1.f, 0.9f, 0.15f, 1.f};
+                ccColor4F bad{1.f, 0.3f, 0.3f, 1.f};
                 this->drawPath(rp.early, ok, false);
                 this->drawPath(rp.late, ok, false);
                 this->drawPath(rp.earlyFail, bad, true);

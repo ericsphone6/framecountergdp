@@ -248,6 +248,7 @@ namespace fpc {
         uint32_t m_horizon = 180;   // a shifted run that lives this long counts as surviving (0 = run it out)
         int m_convNeed = 2;         // ticks in a row back on the recorded path to count as converged
         bool m_countReleases = true;
+        bool m_everyInput = false; // Count Every Input: nothing is skipped
         int m_maxShift = 12;
         int m_cbfMaxWindow = 2;
         Rewind m_rewind = Rewind::Auto;

@@ -1,3 +1,8 @@
+# 1.13.0
+- Count Every Input (Counting settings): nothing is skipped. Every press and release of every button (jump, left, right, both players) gets a window and a ring in every game mode, right up to the end of the run; inputs whose test replay doesn't match exactly are measured anyway; the counter gets an extra row for windows wider than your bands
+- The counter's glow pulse really glows now: a soft halo plus faint copies of the number around it, added together. No more overlapping squares (GD draws "dots" as squares, so nothing round uses them anymore)
+- Rings are drawn as one clean strip (no square bits inside or at the joints), the path and trajectory lines are solid so their joints don't show
+
 # 1.12.0
 - Counting fixed for quick clicks: a click whose release came right after the press could only be tested earlier, never later, so a 3-frame click came out as a 1 or 2. Now:
   - In cube, ball, UFO and spider (holding doesn't matter) the whole click moves, press and release together with the same hold length

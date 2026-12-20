@@ -393,6 +393,7 @@ namespace fpc {
             m_convNeed = 3;
         }
         m_countReleases = settingBool("count-releases");
+        m_everyInput = settingBool("count-every-input");
         m_maxShift = static_cast<int>(std::clamp<int64_t>(settingInt("max-shift"), 1, 64));
         m_cbfMaxWindow = static_cast<int>(std::clamp<int64_t>(settingInt("cbf-max-window"), 0, 64));
         auto rewind = settingString("rewind-mode");
@@ -1067,9 +1068,14 @@ namespace fpc {
         uint32_t lastB = 1;
         for (size_t i = 0; i < m_inputs.size(); i++) {
             auto const& in = m_inputs[i];
-            if (in.button != 1 || in.tick + 2 > m_captureEnd) continue;
             bool holdIt = holdMatters(in.tick, in.p1);
-            if (!in.down && (!holdIt || !m_countReleases)) continue; // a cube release changes nothing
+            if (m_everyInput) {
+                // Count Every Input: every press and release of every button
+                if (in.tick + 1 > m_captureEnd) continue;
+            } else {
+                if (in.button != 1 || in.tick + 2 > m_captureEnd) continue;
+                if (!in.down && (!holdIt || !m_countReleases)) continue; // a cube release changes nothing
+            }
 
             // the neighbours of the same button and player
             int prevSame = -1, nextSame = -1, nextPress = -1;
@@ -1117,7 +1123,7 @@ namespace fpc {
             for (size_t j = i + 1; j < m_inputs.size(); j++) {
                 auto const& o = m_inputs[j];
                 if (o.p1 != in.p1 || static_cast<int>(j) == tg.relIdx) continue;
-                if (!o.down && !holdMatters(o.tick, o.p1)) continue;
+                if (!o.down && !holdMatters(o.tick, o.p1) && !m_everyInput) continue;
                 tg.nextDecision = o.tick;
                 break;
             }
@@ -1216,10 +1222,13 @@ namespace fpc {
                     j.retryVerify = true;
                     tg.limitL = tg.limitLFree;
                     m_fullReplays++;
-                } else if (!ok) {
+                } else if (!ok && !m_everyInput) {
                     j.desync = true;
                     j.stage = Stage::Done;
                 } else {
+                    // (Count Every Input: even a replay that doesn't match the capture exactly
+                    // still gets measured instead of skipped)
+                    if (!ok) log::info("Input at tick {} doesn't replay exactly; measuring it anyway", tg.T);
                     j.pathMain = m_legPath;
                     if (tg.frac <= 1e-6f) j.addSurvivor(tg.T);
                     j.stage = Stage::ScanL;

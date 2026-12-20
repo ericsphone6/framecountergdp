@@ -335,6 +335,17 @@ namespace fpc {
             if (cache.cbf.empty()) cache.cbf = parseBands(kDefaultCbfBands, true);
             double top = 0.0;
             for (auto const& b : cache.frames) top = std::max(top, b.hi);
+            if (settingBool("count-every-input") && top < 1e8) {
+                // nothing is skipped: one more row for windows wider than every band
+                Band wider;
+                wider.lo = std::floor(top) + 1.0;
+                wider.hi = 1e9;
+                wider.label = fmt::format("{}+", static_cast<int>(wider.lo));
+                wider.color = {170, 170, 170};
+                wider.ring = {200, 200, 200};
+                cache.frames.push_back(wider);
+                top = 1e9;
+            }
             cache.maxWindow = static_cast<int>(std::min(top, 1000.0));
         }
         return cache;
