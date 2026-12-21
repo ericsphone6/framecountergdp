@@ -1,3 +1,7 @@
+# 1.16.0
+- Stop When Fixed (Fix Desyncs Search, on by default): as soon as a test gets the run clearly past the spot where it died (a quarter second further and past the next click), that desync counts as fixed and the fixer moves on. Before, a run that died again a bit later made it keep trying hundreds or thousands of other timings
+- Fix Macro (and the checks before Replay / Render and after importing) carries on from the fix instead of replaying the whole run from the start again, when the fix was tested from the start
+
 # 1.15.0
 - Desyncs are prevented when macros are loaded (Check Imported Macros, on by default): an imported macro gets played through once from the start, fast and muted, before it's used. If it doesn't play through, the counter tries the macro's own random seed and the whole macro a tick or two (or half a tick) earlier / later, since bots disagree on which tick a click belongs to, and keeps whatever plays furthest
 - Fix Imported Macros: if it still desyncs after that, it gets fixed like Fix Macro does

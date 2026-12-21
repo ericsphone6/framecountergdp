@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.15.0",
+	"version": "v1.16.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -123,6 +123,12 @@
 			"description": "Never give up on a desync. When nothing in the search below works, it searches again twice as wide (bigger shifts, more clicks back, finer timings, bigger groups), round after round, until a fix holds or there is nothing left to try. Hard desyncs can take a long time; Stop always works.",
 			"type": "bool",
 			"default": false
+		},
+		"fix-stop-when-fixed": {
+			"name": "Stop When Fixed",
+			"description": "As soon as a test gets the run clearly past the spot where it died (a quarter second further and past the next click), that desync counts as fixed: the fixer keeps that change and moves on, instead of trying hundreds of other timings because the run dies again a bit later. The later death gets fixed on its own, as a new desync.",
+			"type": "bool",
+			"default": true
 		},
 		"fix-attempts": {
 			"name": "Fixes per Spot",

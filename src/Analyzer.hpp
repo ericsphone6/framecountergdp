@@ -247,6 +247,7 @@ namespace fpc {
             bool quick = true;
             bool partial = true;
             bool undoBad = true;
+            bool stopWhenFixed = true;
         };
         static constexpr int kMaxFixRounds = 10;
         FixConfig m_fix;
@@ -265,6 +266,7 @@ namespace fpc {
         };
         std::optional<AppliedFix> m_lastFix;
         uint32_t m_repairQuiet = 0;  // nothing can differ before this tick in a repair test
+        uint32_t m_clearTick = 0;    // a test that lives to here got past the death (Stop When Fixed)
 
         // import check
         struct CalVariant {
@@ -297,7 +299,7 @@ namespace fpc {
             std::vector<std::pair<size_t, Input>>& after);
         void revertGroup();
         bool undoFix(AppliedFix const& fix);
-        void acceptFix(PlayLayer* pl, RepairCand const& c, bool applied);
+        void acceptFix(PlayLayer* pl, RepairCand const& c, bool applied, bool alive);
         void buildRepairCands(bool exact);
         void repairRoundFailed(PlayLayer* pl);
         int fixesHere() const;

@@ -755,11 +755,20 @@ namespace fpc {
                 if (m_ended && (!m_died || m_deathTick >= m_endTick)) {
                     // made it to the end of the level: this works
                     auto cand = m_repairCands[m_repairPos];
-                    this->acceptFix(pl, cand, cand.count > 1); // a group test already moved its clicks
+                    this->acceptFix(pl, cand, cand.count > 1, false); // a group test already moved its clicks
                     return this->running() ? 0 : -1;
                 }
                 if (m_died) {
                     auto const& cand = m_repairCands[m_repairPos];
+                    if (m_fixDesyncs && m_fix.stopWhenFixed && m_deathTick >= m_clearTick && m_deathTick > m_repairDeath + 10) {
+                        // Stop When Fixed: this gets the run clearly past where it died, so that desync is
+                        // fixed. The new death is a desync of its own and gets fixed next.
+                        log::info("Desync at tick {} fixed: the run now gets to tick {}, past the next click", m_repairDeath,
+                            m_deathTick);
+                        auto c = cand;
+                        this->acceptFix(pl, c, c.count > 1, false);
+                        return this->running() ? 0 : -1;
+                    }
                     // (Keep Partial Fixes: remember the exact test that got furthest)
                     if (m_fixDesyncs && m_exactRepair && m_deathTick > m_repairDeath &&
                         (!m_hasPartial || m_deathTick > m_partialReach)) {
@@ -781,7 +790,7 @@ namespace fpc {
                 if (G.tick >= m_legEnd) {
                     // this timing gets the run well past the death: keep it
                     auto cand = m_repairCands[m_repairPos];
-                    this->acceptFix(pl, cand, cand.count > 1);
+                    this->acceptFix(pl, cand, cand.count > 1, true);
                     return this->running() ? 0 : -1;
                 }
                 // nothing can differ before the first moved click: run that part in big batches
@@ -934,6 +943,7 @@ namespace fpc {
         f.quick = settingBool("fix-quick-tests");
         f.partial = settingBool("fix-partial");
         f.undoBad = settingBool("fix-undo");
+        f.stopWhenFixed = settingBool("fix-stop-when-fixed");
     }
 
     std::tuple<int, int, int64_t> Analyzer::candKey(RepairCand const& c) {
@@ -998,7 +1008,7 @@ namespace fpc {
         return true;
     }
 
-    void Analyzer::acceptFix(PlayLayer* pl, RepairCand const& c, bool applied) {
+    void Analyzer::acceptFix(PlayLayer* pl, RepairCand const& c, bool applied, bool alive) {
         AppliedFix fix;
         fix.death = m_repairDeath;
         fix.cand = c;
@@ -1023,6 +1033,17 @@ namespace fpc {
             m_fixedDeaths.push_back(m_repairDeath);
             if (m_fix.undoBad) m_lastFix = std::move(fix);
             else m_lastFix.reset();
+            if (alive && m_exactRepair && m_fixOnly) {
+                // that test replayed the whole run from the start with this fix and is still alive:
+                // carry on checking from right here instead of replaying everything again
+                m_roll = {};
+                m_rollIdx = -1;
+                m_rollHist.clear();
+                m_cursor = this->firstInputAfter(g().tick);
+                m_mode = Mode::Capture;
+                log::info("Carrying on the check from tick {}", g().tick);
+                return;
+            }
             this->restartCapture(pl);
             return;
         }
@@ -1111,7 +1132,7 @@ namespace fpc {
             log::info("No full fix at tick {}: keeping the change that got the run to tick {}", tick, m_partialReach);
             auto c = m_partial;
             m_hasPartial = false;
-            this->acceptFix(pl, c, false);
+            this->acceptFix(pl, c, false, false);
             return;
         }
         if (m_fix.unlimited && m_fixRound < kMaxFixRounds) {
@@ -1424,6 +1445,14 @@ namespace fpc {
         if (!m_rec.completed && m_rec.endTick > 2) end = std::min<uint32_t>(end, m_rec.endTick - 2);
         end = std::min(end, m_limit);
         m_legEnd = std::max<uint32_t>(end, m_repairDeath + 1);
+        // Stop When Fixed: a quarter second past the death and past the next click means that spot is fixed
+        uint32_t clear = m_repairDeath + 60;
+        for (size_t j = this->firstInputAfter(m_repairDeath); j < m_inputs.size(); j++) {
+            if (!m_inputs[j].down) continue;
+            clear = std::max(clear, m_inputs[j].tick + 4);
+            break;
+        }
+        m_clearTick = std::min(clear, m_legEnd);
         m_mode = Mode::Repair;
     }
 
