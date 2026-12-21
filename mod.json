@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.17.0",
+	"version": "v1.18.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -587,6 +587,32 @@
 			"default": 4,
 			"min": 1,
 			"max": 64
+		},
+		"ding-pitch": {
+			"name": "Lower Ding for Tighter Windows",
+			"description": "The ding gets lower the closer a window is to 2 frames, and plays at its normal pitch from Normal Ding Pitch From up. Renders get the same dings. (Lower Ding Min Window to hear dings on 3-frame windows.)",
+			"type": "bool",
+			"default": true
+		},
+		"ding-pitch-drop": {
+			"name": "Ding Pitch Drop (semitones)",
+			"description": "How much lower the ding is at 2 frames (12 = one octave).",
+			"type": "int",
+			"default": 8,
+			"min": 1,
+			"max": 24,
+			"enable-if": "ding-pitch",
+			"enable-if-description": "Lower Ding for Tighter Windows is off"
+		},
+		"ding-pitch-top": {
+			"name": "Normal Ding Pitch From (frames)",
+			"description": "Windows this wide or wider get the normal ding; tighter ones get lower and lower down to 2 frames.",
+			"type": "int",
+			"default": 12,
+			"min": 3,
+			"max": 64,
+			"enable-if": "ding-pitch",
+			"enable-if-description": "Lower Ding for Tighter Windows is off"
 		}
 	},
 	"resources": {

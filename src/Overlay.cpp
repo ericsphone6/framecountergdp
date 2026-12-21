@@ -4,6 +4,7 @@
 #include "Render.hpp"
 
 #include <Geode/binding/FMODAudioEngine.hpp>
+#include <unordered_map>
 
 #include <algorithm>
 #include <array>
@@ -41,6 +42,31 @@ namespace fpc {
     }
 
     static constexpr ccColor3B kWhite{255, 255, 255};
+
+    // one of the mod's sounds at a pitch (1 = normal), at the game's sound effect volume
+    static void playModSound(char const* file, float pitch) {
+        auto* engine = FMODAudioEngine::sharedEngine();
+        if (!engine) return;
+#ifndef GEODE_IS_IOS // (mods can't call FMOD directly on iOS: plain sound there)
+        if (std::fabs(pitch - 1.f) > 0.001f && engine->m_system) {
+            static std::unordered_map<std::string, FMOD::Sound*> cache;
+            auto& snd = cache[file];
+            if (!snd) {
+                auto path = CCFileUtils::sharedFileUtils()->fullPathForFilename(file, false);
+                FMOD::Sound* made = nullptr;
+                if (engine->m_system->createSound(path.c_str(), FMOD_DEFAULT, nullptr, &made) == FMOD_OK) snd = made;
+            }
+            FMOD::Channel* ch = nullptr;
+            if (snd && engine->m_system->playSound(snd, nullptr, true, &ch) == FMOD_OK && ch) {
+                ch->setPitch(pitch); // playback rate: lower = deeper (and a little longer)
+                ch->setVolume(engine->m_sfxVolume);
+                ch->setPaused(false);
+                return;
+            }
+        }
+#endif
+        engine->playEffect(file);
+    }
 
     // GD's CCDrawNode::drawDot draws a square, and drawSegment has square ends, so
     // everything round here is built from polygons.
@@ -360,19 +386,23 @@ namespace fpc {
 
             if (!counting) {
                 int sound = 0;
+                float pitch = 0.f; // the ding for the tightest window this frame
                 while (m_next < rs.size() && rs[m_next].tick <= G.tick) {
                     auto const& r = rs[m_next];
                     this->tally(r, false);
                     this->onPassed(r);
                     int s = windowSound(r);
                     if (s == 1 || (s == 2 && sound == 0)) sound = s; // the bell wins
+                    if (s == 2) {
+                        float p = dingPitch(r);
+                        pitch = pitch > 0.f ? std::min(pitch, p) : p;
+                    }
                     m_next++;
                 }
                 if (sound != 0) {
-                    render::soundEvent(sound); // mixed into a render afterwards
-                    if (auto* fmod = FMODAudioEngine::sharedEngine()) {
-                        fmod->playEffect(sound == 1 ? "bell.mp3"_spr : "ding.mp3"_spr);
-                    }
+                    float p = sound == 2 && pitch > 0.f ? pitch : 1.f;
+                    render::soundEvent(sound, p); // mixed into a render afterwards
+                    playModSound(sound == 1 ? "bell.mp3"_spr : "ding.mp3"_spr, p);
                 }
                 m_lastTick = G.tick;
             }

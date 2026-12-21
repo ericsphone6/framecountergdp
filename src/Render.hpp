@@ -26,7 +26,7 @@ namespace fpc::render {
     float frameDelta();
     void afterSchedulerUpdate();
     // 1 = bell, 2 = ding: mixed into the video at the current frame
-    void soundEvent(int kind);
+    void soundEvent(int kind, float pitch = 1.f); // pitch: 1 = normal (the ding gets lower for tighter windows)
 
     asp::fs::Path rendersDir();
     std::string statusText();

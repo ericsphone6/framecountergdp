@@ -368,6 +368,12 @@ namespace fpc::render {
         std::atomic<bool> failed{false};
     };
 
+    struct SoundAt {
+        uint64_t frame = 0;
+        int kind = 0;      // 1 = bell, 2 = ding
+        float pitch = 1.f; // 1 = normal
+    };
+
     struct State {
         bool active = false;
         std::atomic<bool> busy{false};
@@ -379,7 +385,7 @@ namespace fpc::render {
         int64_t replayFrames = 0; // frames captured since the replay started
         int64_t tail = -1; // frames left to record after the replay ended
         bool sawReplay = false;
-        std::vector<std::pair<uint64_t, int>> sounds;
+        std::vector<SoundAt> sounds;
 
         // editing
         int ending = 0;        // 0 = cut when the end is reached, 1 = keep the end animation, 2 = keep Level Complete
@@ -414,9 +420,9 @@ namespace fpc::render {
         return 1.f / static_cast<float>(std::max(st().fps, 1));
     }
 
-    void soundEvent(int kind) {
+    void soundEvent(int kind, float pitch) {
         auto& s = st();
-        if (s.active) s.sounds.emplace_back(s.frames, kind);
+        if (s.active) s.sounds.push_back(SoundAt{s.frames, kind, pitch});
     }
 
     std::string statusText() {
@@ -681,7 +687,7 @@ namespace fpc::render {
         int fps = 60;
         int crf = 18;
         float fadeIn = 0.f, fadeOut = 0.f;
-        std::vector<std::pair<uint64_t, int>> sounds;
+        std::vector<SoundAt> sounds;
     };
 
     static std::string finishVideo(MuxJob const& job) {
@@ -706,9 +712,9 @@ namespace fpc::render {
         size_t budget = kMaxSounds;
         for (int kind : {1, 2}) {
             auto const& path = kind == 1 ? job.bell : job.ding;
-            std::vector<uint64_t> at;
-            for (auto const& [frame, k] : job.sounds) {
-                if (k == kind && at.size() < budget) at.push_back(frame);
+            std::vector<SoundAt> at;
+            for (auto const& snd : job.sounds) {
+                if (snd.kind == kind && at.size() < budget) at.push_back(snd);
             }
             if (at.empty() || !fileExists(path)) continue;
             budget -= at.size();
@@ -718,8 +724,12 @@ namespace fpc::render {
             for (size_t i = 0; i < at.size(); i++) graph += fmt::format("[{}{}]", tag, i);
             graph += ";";
             for (size_t i = 0; i < at.size(); i++) {
-                auto d = ms(at[i]);
-                graph += fmt::format("[{0}{1}]adelay={2}|{2}[{0}{1}o];", tag, i, d);
+                auto d = ms(at[i].frame);
+                // a lower ding: played slower (same as the game does it)
+                std::string pitch = std::fabs(at[i].pitch - 1.f) > 0.001f
+                    ? fmt::format("asetrate={},aresample=48000,", std::lround(48000.0 * at[i].pitch))
+                    : std::string();
+                graph += fmt::format("[{0}{1}]{3}adelay={2}|{2}[{0}{1}o];", tag, i, d, pitch);
                 mixIn.push_back(fmt::format("[{}{}o]", tag, i));
             }
             input++;

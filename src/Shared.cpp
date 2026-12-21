@@ -452,6 +452,15 @@ namespace fpc {
         return 0;
     }
 
+    float dingPitch(Result const& r) {
+        if (!settingBool("ding-pitch")) return 1.f;
+        double w = r.cbf ? static_cast<double>(r.cbfWidth) : static_cast<double>(r.window);
+        double top = std::max(3.0, static_cast<double>(settingInt("ding-pitch-top"))); // normal pitch from here up
+        double drop = std::clamp(static_cast<double>(settingInt("ding-pitch-drop")), 0.0, 24.0); // semitones at 2 frames
+        double t = std::clamp((w - 2.0) / (top - 2.0), 0.0, 1.0);
+        return static_cast<float>(std::pow(2.0, -drop * (1.0 - t) / 12.0));
+    }
+
     // ------------------------------------------------------------ recorder
 
     void recorderBeginAttempt(PlayLayer* pl) {

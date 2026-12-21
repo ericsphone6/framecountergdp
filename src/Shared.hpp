@@ -187,6 +187,8 @@ namespace fpc {
     double clickPrecision(Result const& r, bool withCbf);
     // 0 = no sound, 1 = bell (tight window), 2 = ding (loose window)
     int windowSound(Result const& r);
+    // Lower Ding for Tighter Windows: the ding's pitch (1 = normal), lower the closer the window is to 2 frames
+    float dingPitch(Result const& r);
 
     // ---- Fix Desyncs: randomness ----
     // GD's random number state (random triggers, random spawns) and the level's seed.

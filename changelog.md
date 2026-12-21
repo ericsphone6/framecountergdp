@@ -1,3 +1,6 @@
+# 1.18.0
+- Lower Ding for Tighter Windows (on by default): the ding gets lower the closer a window is to 2 frames (8 semitones lower at 2 frames, normal pitch from 12 frames up; both adjustable). Renders get the same dings. (iOS keeps the normal ding)
+
 # 1.17.0
 - Imported macros have to play through twice the same way before the import check is happy. If one only plays through sometimes, its randomness gets locked so it's the same every time
 - The import check also tries locked randomness and the game's own randomness (Fix Desyncs locks it, which some macros don't like), not just the macro's own seed
