@@ -30,6 +30,11 @@ namespace fpc {
         bool down = true;
         int button = 1; // 1 = jump, 2 = left, 3 = right
         bool p1 = true; // isPlayer1 argument of handleButton
+        // where the player was when this click happened (macros with GDR2 physics data):
+        // replays put the player back here, so they can't drift off (Physics Corrections)
+        bool hasPhys = false;
+        float physX = 0.f, physY = 0.f, physRot = 0.f;
+        double physVX = 0.0, physVY = 0.0;
 
         double time() const { return static_cast<double>(tick) + frac; }
     };
@@ -40,6 +45,7 @@ namespace fpc {
         bool completed = false; // reached the end of the level
         bool seedLocked = false; // recorded with the locked random seed: replay it with the same seed
         uint64_t seed = 0x5EED5EEDull; // the seed it's locked to (a macro's own seed, or the counter's)
+        bool seedFree = false; // keep the game's own randomness, even with Fix Desyncs on
         bool valid() const { return !inputs.empty() && endTick > 0; }
     };
 
@@ -107,6 +113,7 @@ namespace fpc {
         bool playbackActive = false;  // a NaN-style replay is playing
         bool forceSeedLock = false;   // the run being recorded / replayed / checked uses the locked seed
         uint64_t seedValue = 0x5EED5EEDull; // ...this seed
+        bool seedFree = false;        // the run uses the game's own randomness (overrides the lock)
         SplitState split;
 
         // moving objects: a running fingerprint of everything that moves or changes the
@@ -213,6 +220,9 @@ namespace fpc {
     // ---- helpers ----
     bool isMainLayer(GJBaseGameLayer* layer);
     void injectButton(PlayLayer* pl, Input const& in);
+    // Physics Corrections: puts the click's player where the macro recorded it (if that's close
+    // enough to be the same run). True if it moved the player.
+    bool correctPlayer(PlayLayer* pl, Input const& in);
     void resetCollisionLog(PlayerObject* p);
     void markersRebuild(PlayLayer* pl);
     void overlayAttach(PlayLayer* pl);

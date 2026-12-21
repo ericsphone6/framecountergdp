@@ -38,6 +38,9 @@ namespace fpc {
         std::vector<Input> m_inputs;
         bool m_seedLocked = false; // the run was recorded with the locked random seed
         uint64_t m_seed = 0x5EED5EEDull;
+        bool m_seedFree = false;
+        bool m_corrections = true; // Physics Corrections
+        int m_corrected = 0;
         size_t m_cursor = 0;
         uint32_t m_lastInputTick = 0;
         bool m_active = false;

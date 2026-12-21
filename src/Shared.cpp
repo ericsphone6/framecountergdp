@@ -88,11 +88,15 @@ namespace fpc {
         std::string out = fmt::format("1|{}|{}|", rec.endTick, rec.completed ? 1 : 0);
         out.reserve(out.size() + rec.inputs.size() * 18);
         for (auto const& in : rec.inputs) {
-            out += fmt::format("{},{:.6f},{},{},{};", in.tick, in.frac, in.down ? 1 : 0, in.button, in.p1 ? 1 : 0);
+            out += fmt::format("{},{:.6f},{},{},{}", in.tick, in.frac, in.down ? 1 : 0, in.button, in.p1 ? 1 : 0);
+            if (in.hasPhys) out += fmt::format(",{},{},{},{},{}", in.physX, in.physY, in.physRot, in.physVX, in.physVY);
+            out += ';';
         }
         Mod::get()->setSavedValue<std::string>("rec-" + key, out);
-        Mod::get()->setSavedValue<std::string>("recflags-" + key, !rec.seedLocked ? std::string()
-            : rec.seed == 0x5EED5EEDull ? std::string("seed") : fmt::format("seed:{}", rec.seed));
+        std::string flags = !rec.seedLocked ? std::string()
+            : rec.seed == 0x5EED5EEDull ? std::string("seed") : fmt::format("seed:{}", rec.seed);
+        if (rec.seedFree) flags += flags.empty() ? "free" : " free";
+        Mod::get()->setSavedValue<std::string>("recflags-" + key, flags);
     }
 
     bool loadRecording(std::string const& key, Recording& out) {
@@ -105,6 +109,7 @@ namespace fpc {
         out.completed = head[2] == "1";
         auto flags = Mod::get()->getSavedValue<std::string>("recflags-" + key, "");
         out.seedLocked = flags.find("seed") != std::string::npos;
+        out.seedFree = flags.find("free") != std::string::npos;
         if (auto at = flags.find("seed:"); at != std::string::npos) {
             out.seed = std::strtoull(flags.c_str() + at + 5, nullptr, 10);
         }
@@ -113,8 +118,21 @@ namespace fpc {
                 unsigned tick = 0;
                 float frac = 0.f;
                 int down = 0, button = 1, p1 = 1;
-                if (std::sscanf(rec.c_str(), "%u,%f,%d,%d,%d", &tick, &frac, &down, &button, &p1) == 5) {
-                    out.inputs.push_back(Input{tick, frac, down != 0, button, p1 != 0});
+                float px = 0.f, py = 0.f, prot = 0.f;
+                double pvx = 0.0, pvy = 0.0;
+                int got = std::sscanf(rec.c_str(), "%u,%f,%d,%d,%d,%f,%f,%f,%lf,%lf", &tick, &frac, &down, &button, &p1, &px, &py,
+                    &prot, &pvx, &pvy);
+                if (got >= 5) {
+                    Input in{tick, frac, down != 0, button, p1 != 0};
+                    if (got == 10) {
+                        in.hasPhys = true;
+                        in.physX = px;
+                        in.physY = py;
+                        in.physRot = prot;
+                        in.physVX = pvx;
+                        in.physVY = pvy;
+                    }
+                    out.inputs.push_back(in);
                 }
             }
         }
@@ -491,7 +509,7 @@ namespace fpc {
     }
 
     bool seedLockOn() {
-        return fixDesyncs() || g().forceSeedLock;
+        return !g().seedFree && (fixDesyncs() || g().forceSeedLock);
     }
 
     void lockRandomSeed(GJBaseGameLayer* layer) {
@@ -579,6 +597,23 @@ namespace fpc {
     bool isMainLayer(GJBaseGameLayer* layer) {
         auto* pl = PlayLayer::get();
         return pl && layer && static_cast<GJBaseGameLayer*>(pl) == layer;
+    }
+
+    bool correctPlayer(PlayLayer* pl, Input const& in) {
+        if (!pl || !in.hasPhys) return false;
+        // a "player 2" click moves player 2 only in dual / 2-player levels; otherwise it's player 1's
+        bool p2Exists = pl->m_gameState.m_isDualMode || (pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode);
+        PlayerObject* p = !in.p1 && p2Exists ? pl->m_player2 : pl->m_player1;
+        if (!p) return false;
+        CCPoint target(in.physX, in.physY);
+        // more than 2 blocks away isn't drift, it's another run (or data for the other player)
+        if (p->m_position.getDistance(target) > 60.f) return false;
+        p->m_position = target;
+        p->setPosition(target);
+        p->setRotation(in.physRot);
+        p->m_yVelocity = in.physVY;
+        if (p->m_isPlatformer) p->m_platformerXVelocity = in.physVX;
+        return true;
     }
 
     void injectButton(PlayLayer* pl, Input const& in) {

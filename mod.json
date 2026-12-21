@@ -8,7 +8,7 @@
 	},
 	"id": "solargd.frame-perfect-counter",
 	"name": "Frame Perfect Counter",
-	"version": "v1.16.0",
+	"version": "v1.17.0",
 	"developer": "solargd",
 	"description": "Antic-style frame window counter: frame perfects, CBF windows, NaN-style replays, macro import.",
 	"tags": [
@@ -279,13 +279,13 @@
 		},
 		"import-check": {
 			"name": "Check Imported Macros",
-			"description": "Prevents desyncs before you use a macro. A macro you import (or that's found for the level) gets played through once from the start, fast and muted, before it's used. If it doesn't play through, it tries the macro's own random seed (GDR macros save it) and the whole macro moved a little earlier or later (bots disagree on which tick a click belongs to), and keeps whatever plays furthest. Macros you pick are checked right away; macros found automatically are checked the first time you Count, Replay or Render.",
+			"description": "Prevents desyncs before you use a macro. A macro you import (or that's found for the level) gets played through from the start, fast and muted, before it's used, and it has to play through twice the same way. If it doesn't, it tries other randomness (the macro's own seed, locked randomness, or the game's own) and the whole macro moved a little earlier or later (bots disagree on which tick a click belongs to), and keeps whatever plays furthest. If it only plays through sometimes, its randomness gets locked so it's the same every time. Macros you pick are checked right away; macros found automatically are checked the first time you Count, Replay or Render.",
 			"type": "bool",
 			"default": true
 		},
 		"import-fix": {
 			"name": "Fix Imported Macros",
-			"description": "If an imported macro still desyncs after that, fix it like Fix Macro does (the Fix Desyncs Search settings apply), and save the fixed run.",
+			"description": "If an imported macro still desyncs after that, fix it like Fix Macro does (the Fix Desyncs Search settings apply), then play it through once more to make sure the fixes hold, and save the fixed run.",
 			"type": "bool",
 			"default": true,
 			"enable-if": "import-check",
@@ -294,6 +294,12 @@
 		"import-warnings": {
 			"name": "Import Warnings",
 			"description": "When you import a macro, warns about anything that makes it likely to desync here: it was recorded on another level, with physics bypass (not 240 TPS), on GD 2.1 or older, with Low Detail Mode set differently, for platformer or classic when this level is the other one, or loaded mods that change physics or clicks (Click Between Frames, Input Buffer, bot and hack menus).",
+			"type": "bool",
+			"default": true
+		},
+		"physics-corrections": {
+			"name": "Physics Corrections",
+			"description": "Some macros save where the player was at every click (GDR2 macros with physics data). During Replay and Render, the player gets put back exactly there at each click, so those replays can't drift off and desync. (Counting always uses the real physics.)",
 			"type": "bool",
 			"default": true
 		},

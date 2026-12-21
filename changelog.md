@@ -1,3 +1,9 @@
+# 1.17.0
+- Imported macros have to play through twice the same way before the import check is happy. If one only plays through sometimes, its randomness gets locked so it's the same every time
+- The import check also tries locked randomness and the game's own randomness (Fix Desyncs locks it, which some macros don't like), not just the macro's own seed
+- After Fix Imported Macros fixes a macro, it plays it through once more from the start to make sure the fixes hold
+- Physics Corrections: GDR2 macros that saved the player's position at every click (physics data) get the player put back exactly there during Replay and Render, so those replays can't drift off. Runs keep that data when saved
+
 # 1.16.0
 - Stop When Fixed (Fix Desyncs Search, on by default): as soon as a test gets the run clearly past the spot where it died (a quarter second further and past the next click), that desync counts as fixed and the fixer moves on. Before, a run that died again a bit later made it keep trying hundreds or thousands of other timings
 - Fix Macro (and the checks before Replay / Render and after importing) carries on from the fix instead of replaying the whole run from the start again, when the fix was tested from the start

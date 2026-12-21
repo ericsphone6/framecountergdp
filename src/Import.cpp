@@ -27,6 +27,38 @@ namespace fpc {
         FPCReplay() : Replay("Frame Perfect Counter", 1) {}
     };
 
+    // GDR2's "Phys" input data: where the player was at each click
+    struct FPCPhysInput : gdr::Input<"Phys"> {
+        float xPosition = 0.f;
+        float yPosition = 0.f;
+        float rotation = 0.f;
+        double xVelocity = 0.0;
+        double yVelocity = 0.0;
+
+        void parseExtension(binary_reader& reader) override {
+            reader >> xPosition >> yPosition >> rotation >> xVelocity >> yVelocity;
+        }
+        void saveExtension(binary_writer& writer) const override {
+            writer << xPosition << yPosition << rotation << xVelocity << yVelocity;
+        }
+    };
+
+    struct FPCPhysReplay : gdr::Replay<FPCPhysReplay, FPCPhysInput> {
+        FPCPhysReplay() : Replay("Frame Perfect Counter", 1) {}
+    };
+
+    // the input data tag a GDR2 file says its inputs carry ("" = none)
+    static std::string gdr2InputTag(std::span<uint8_t> data) {
+        if (data.size() < 5) return "";
+        binary_reader rd(data);
+        std::array<char, 3> magic{};
+        rd.read(magic);
+        int version = 0;
+        std::string tag;
+        rd >> version >> tag;
+        return tag;
+    }
+
     // GDR frames start at 0 and count physics steps; our ticks start at 1. A replay
     // recorded at another rate (physics bypass) is mapped onto 240 TPS, with the
     // remainder kept as a sub-tick time.
@@ -55,11 +87,23 @@ namespace fpc {
         m.inputs = m.rec.inputs.size();
     }
 
+    template <class R>
+    static geode::Result<ImportedMacro, std::string> fillGdr2(R const& rep, bool phys);
+
     static geode::Result<ImportedMacro, std::string> importGdr2(std::span<uint8_t const> data) {
         std::vector<uint8_t> copy(data.begin(), data.end());
+        if (gdr2InputTag(std::span<uint8_t>(copy)) == "Phys") {
+            auto res = FPCPhysReplay::importData(std::span<uint8_t>(copy));
+            if (res.isErr()) return geode::Err("GDR2: " + res.unwrapErr());
+            return fillGdr2(res.unwrap(), true);
+        }
         auto res = FPCReplay::importData(std::span<uint8_t>(copy));
         if (res.isErr()) return geode::Err("GDR2: " + res.unwrapErr());
-        auto const& rep = res.unwrap();
+        return fillGdr2(res.unwrap(), false);
+    }
+
+    template <class R>
+    static geode::Result<ImportedMacro, std::string> fillGdr2(R const& rep, bool phys) {
         ImportedMacro m;
         m.format = "GDR2";
         m.fps = rep.framerate;
@@ -75,9 +119,21 @@ namespace fpc {
         m.hasPlatformer = true;
         m.platformer = rep.platformer;
         for (auto const& in : rep.inputs) {
-            m.rec.inputs.push_back(toInput(static_cast<double>(in.frame), rep.framerate, in.button, in.player2, in.down));
+            auto out = toInput(static_cast<double>(in.frame), rep.framerate, in.button, in.player2, in.down);
+            if constexpr (requires { in.xPosition; }) {
+                if (phys) {
+                    out.hasPhys = true;
+                    out.physX = in.xPosition;
+                    out.physY = in.yPosition;
+                    out.physRot = in.rotation;
+                    out.physVX = in.xVelocity;
+                    out.physVY = in.yVelocity;
+                }
+            }
+            m.rec.inputs.push_back(out);
             m.raw.push_back({static_cast<double>(in.frame), in.button >= 1 && in.button <= 3 ? in.button : 1, in.player2, in.down});
         }
+        m.physics = phys;
         finishRecording(m);
         return geode::Ok(std::move(m));
     }
@@ -408,6 +464,7 @@ namespace fpc {
         auto msg = fmt::format("{} {} ({}, {} inputs{}{})", prefix, fileName, m.format, m.inputs,
             std::fabs(m.fps - 240.0) > 0.01 ? fmt::format(", {:.0f} TPS mapped to 240", m.fps) : std::string(),
             m.bot.empty() ? std::string() : ", recorded with " + m.bot);
+        if (m.physics) msg += ", with physics data: replays can't drift";
         log::info("{}", msg);
         Notification::create(msg, NotificationIcon::Success, 4.f)->show();
 

@@ -121,6 +121,7 @@ namespace fpc::macrorec {
         // the same randomness every attempt (random triggers), so the macro replays exactly
         g().forceSeedLock = true;
         g().seedValue = 0x5EED5EEDull;
+        g().seedFree = false;
         // start from the top: old practice checkpoints would respawn mid-level
         if (pl->m_checkpointArray) pl->m_checkpointArray->removeAllObjects();
         g().pendingReset = true; // on the next frame
@@ -211,6 +212,7 @@ namespace fpc::macrorec {
         s.active = false;
         g().forceSeedLock = false;
         g().seedValue = 0x5EED5EEDull;
+        g().seedFree = false;
         auto rec = std::move(s.rec);
         s.checkpoints.clear();
         if (!save || !pl) {

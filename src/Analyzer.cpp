@@ -431,6 +431,7 @@ namespace fpc {
         m_lastFix.reset();
         g().forceSeedLock = rec.seedLocked; // replay it with the randomness it was recorded with
         g().seedValue = rec.seed;
+        g().seedFree = rec.seedFree;
         m_rollHist.clear();
         m_rollIdx = -1;
         m_roll = {};
@@ -495,6 +496,7 @@ namespace fpc {
         m_calNote.clear();
         g().forceSeedLock = false;
         g().seedValue = 0x5EED5EEDull;
+        g().seedFree = false;
         m_fixOnly = false;
         m_then = nullptr;
         m_rollHist.clear();
@@ -564,6 +566,9 @@ namespace fpc {
             case Mode::Capture: {
                 int pct = m_limit ? static_cast<int>(100.0 * g().tick / std::max<uint32_t>(1, m_rec.endTick)) : 0;
                 auto fixed = m_repairs > 0 ? fmt::format(" ({} fixed)", m_repairs) : std::string();
+                if (m_fixOnly && m_importCheck && m_verifyPasses > 0) {
+                    return fmt::format("Playing it through again to make sure... {}%{}", std::min(pct, 100), fixed);
+                }
                 if (m_fixOnly) return fmt::format("Checking the run for desyncs... {}%{}", std::min(pct, 100), fixed);
                 return fmt::format("Capturing the replay... {}%{}", std::min(pct, 100), fixed);
             }
@@ -574,7 +579,7 @@ namespace fpc {
             case Mode::Calibrate: {
                 uint32_t last = m_calBase.empty() ? 1 : std::max<uint32_t>(1, m_calBase.back().tick);
                 int pct = static_cast<int>(std::min(100.0, 100.0 * g().tick / last));
-                return fmt::format("Checking the imported macro... {}% (test {})", pct, m_calPos + 1);
+                return fmt::format("Checking the imported macro... {}% (test {}{})", pct, m_calPos + 1, m_calVerifying ? ", again" : "");
             }
             case Mode::Walk:
             case Mode::Leg: {
@@ -983,6 +988,7 @@ namespace fpc {
         for (size_t i = first; i < last && i < m_inputs.size(); i++) {
             before.emplace_back(i, m_inputs[i]);
             placeAt(m_inputs[i], c.count > 1 ? m_inputs[i].time() + c.delta : c.time);
+            m_inputs[i].hasPhys = false; // moved: its recorded position is for the old timing
             after.emplace_back(i, m_inputs[i]);
         }
     }
@@ -1475,6 +1481,10 @@ namespace fpc {
         m_importCheck = true;
         m_calibrating = true;
         m_cal = opts;
+        m_calVerifying = false;
+        m_verifyPasses = 0;
+        m_verifyRepairs = 0;
+        m_unrepeatable = false;
         if (this->startFix(pl, rec, error, std::move(then))) return true;
         m_importCheck = false;
         m_calibrating = false;
@@ -1509,16 +1519,19 @@ namespace fpc {
     void Analyzer::startCalVariant(PlayLayer* pl) {
         for (;;) {
             if (m_calPos >= m_calQueue.size()) {
-                if (m_calStage == 0 && m_cal.hasSeed) {
-                    // the random seed the bot set at the start of the attempt
+                if (m_calStage == 0) {
+                    // other randomness: the seed the bot set at the start of the attempt, locked
+                    // randomness, or the game's own (Fix Desyncs locks it, which a macro may not like)
                     m_calStage = 1;
-                    m_calQueue.push_back({0.0, true});
+                    bool lockedNow = !m_rec.seedFree && (fixDesyncs() || m_rec.seedLocked);
+                    if (m_cal.hasSeed) m_calQueue.push_back({0.0, 1});
+                    m_calQueue.push_back({0.0, lockedNow ? 3 : 2});
                     continue;
                 }
-                if (m_calStage <= 1) {
-                    // the whole macro a little earlier / later (with whichever seed did better)
+                if (m_calStage == 1) {
+                    // the whole macro a little earlier / later (with whichever randomness did better)
                     m_calStage = 2;
-                    bool seed = m_calHasBest && m_calBest.macroSeed;
+                    int seed = m_calHasBest ? m_calBest.seed : 0;
                     for (double off : {-1.0, 1.0, -2.0, 2.0, -0.5, 0.5, -3.0, 3.0}) m_calQueue.push_back({off, seed});
                     continue;
                 }
@@ -1532,20 +1545,45 @@ namespace fpc {
             }
             m_calPos++;
         }
-        auto const& v = m_calQueue[m_calPos];
-        auto& G = g();
-        G.forceSeedLock = v.macroSeed || m_rec.seedLocked;
-        G.seedValue = v.macroSeed ? m_cal.seed : m_rec.seed;
+        this->applyCalSeed(m_calQueue[m_calPos].seed);
         m_ovIdx = -1;
         m_ovRelIdx = -1;
         this->resetFromStart(pl);
         m_mode = Mode::Calibrate;
     }
 
+    void Analyzer::applyCalSeed(int seed) {
+        auto& G = g();
+        switch (seed) {
+            case 1: G.forceSeedLock = true; G.seedValue = m_cal.seed; G.seedFree = false; break;
+            case 2: G.forceSeedLock = true; G.seedValue = 0x5EED5EEDull; G.seedFree = false; break;
+            case 3: G.forceSeedLock = false; G.seedFree = true; break;
+            default: G.forceSeedLock = m_rec.seedLocked; G.seedValue = m_rec.seed; G.seedFree = m_rec.seedFree; break;
+        }
+    }
+
     void Analyzer::endCalVariant(PlayLayer* pl, uint32_t reach, bool through) {
         auto v = m_calQueue[m_calPos];
-        log::info("Import check: {:+.2f} ticks{}: {}", v.offset, v.macroSeed ? ", macro seed" : "",
+        static constexpr char const* kSeedNames[] = {"", ", macro seed", ", locked randomness", ", game's randomness"};
+        log::info("Import check: {:+.2f} ticks{}{}: {}", v.offset, kSeedNames[std::clamp(v.seed, 0, 3)],
+            m_calVerifying ? " (second play-through)" : "",
             through ? std::string("plays through") : fmt::format("desyncs at tick {}", reach));
+        if (m_calVerifying) {
+            m_calVerifying = false;
+            if (through) {
+                this->finishCalibration(pl); // played through twice the same way
+                return;
+            }
+            // it played through once but not twice: the level's randomness isn't the same every
+            // time. Lock it, so the run is the same every time, and fix what that changes.
+            m_calBest = v;
+            m_calBest.seed = m_cal.hasSeed ? 1 : 2;
+            m_calBestThrough = false;
+            m_calBestReach = reach;
+            m_unrepeatable = true;
+            this->finishCalibration(pl);
+            return;
+        }
         // a change has to get clearly further (an eighth of a second) to beat what came before it
         bool better = !m_calHasBest || (through && !m_calBestThrough) ||
             (!m_calBestThrough && !through && reach >= m_calBestReach + 30);
@@ -1556,7 +1594,9 @@ namespace fpc {
             m_calHasBest = true;
         }
         if (through) {
-            this->finishCalibration(pl);
+            // once more, exactly the same way: it has to play through every time
+            m_calVerifying = true;
+            this->startCalVariant(pl);
             return;
         }
         m_calPos++;
@@ -1579,15 +1619,19 @@ namespace fpc {
         std::vector<Input> chosen;
         if (!this->shiftedInputs(best.offset, chosen)) chosen = m_calBase;
         m_inputs = std::move(chosen);
-        if (best.macroSeed) {
-            m_rec.seedLocked = true;
-            m_rec.seed = m_cal.seed;
+        switch (best.seed) {
+            case 1: m_rec.seedLocked = true; m_rec.seed = m_cal.seed; m_rec.seedFree = false; break;
+            case 2: m_rec.seedLocked = true; m_rec.seed = 0x5EED5EEDull; m_rec.seedFree = false; break;
+            case 3: m_rec.seedLocked = false; m_rec.seedFree = true; break;
+            default: break;
         }
         std::vector<std::string> notes;
         if (best.offset != 0.0) {
             notes.push_back(fmt::format("moved {:+g} tick{}", best.offset, std::fabs(best.offset) == 1.0 ? "" : "s"));
         }
-        if (best.macroSeed) notes.push_back("using its own random seed");
+        if (best.seed == 1) notes.push_back("using its own random seed");
+        if (best.seed == 2) notes.push_back(m_unrepeatable ? "locked its randomness, it wasn't the same every time" : "locked its randomness");
+        if (best.seed == 3) notes.push_back("using the game's own randomness");
         m_calNote.clear();
         if (!notes.empty()) {
             m_calNote = "calibrated the macro (" + notes[0] + (notes.size() > 1 ? ", " + notes[1] : std::string()) + "), ";
@@ -1597,11 +1641,12 @@ namespace fpc {
         Mod::get()->setSavedValue<std::string>("importcheck-" + m_key, "");
         g().forceSeedLock = m_rec.seedLocked;
         g().seedValue = m_rec.seed;
+        g().seedFree = m_rec.seedFree;
 
         if (m_calBestThrough) {
             // plays through: Replay / Render don't need to check it again
             Mod::get()->setSavedValue<std::string>("checked-" + m_key, recordingHash(m_inputs));
-            this->endCheck(pl, "Frame Perfect Counter: " + m_calNote + "the imported macro plays through", true);
+            this->endCheck(pl, "Frame Perfect Counter: " + m_calNote + "the imported macro plays through (checked twice)", true);
             return;
         }
         if (m_cal.fixAfter) {
@@ -1627,6 +1672,27 @@ namespace fpc {
             // remember this run plays through, so Replay / Render don't check it again
             Mod::get()->setSavedValue<std::string>("checked-" + m_key, recordingHash(m_inputs));
         }
+        if (m_fixOnly && m_importCheck && m_desyncAt == 0 && m_repairs > m_verifyRepairs && m_verifyPasses < 2) {
+            // the import check fixed it: play it through once more from the start, to make sure the
+            // fixes hold every time
+            if (m_verifyPasses > 0 && !m_rec.seedLocked) {
+                // the last play-through needed new fixes: the level's randomness isn't the same every
+                // time, so lock it
+                m_rec.seedLocked = true;
+                m_rec.seedFree = false;
+                m_rec.seed = m_cal.hasSeed ? m_cal.seed : 0x5EED5EEDull;
+                g().forceSeedLock = true;
+                g().seedFree = false;
+                g().seedValue = m_rec.seed;
+                m_calNote += "locked its randomness, ";
+                this->saveFixedRun();
+            }
+            m_verifyPasses++;
+            m_verifyRepairs = m_repairs;
+            log::info("Import check: {} fixes so far, playing it through again to make sure they hold", m_repairs);
+            this->restartCapture(pl);
+            return;
+        }
         if (m_fixDesyncs) macrorec::onRunChecked(m_key, m_repairs);
         if (m_fixOnly) {
             // Fix Macro: nothing to count, the run is checked (and fixed)
@@ -1639,6 +1705,10 @@ namespace fpc {
                       m_repairs == 1 ? "" : "s")
                 : std::string("Frame Perfect Counter: the run plays through, no desyncs");
             if (!m_calNote.empty()) msg.insert(std::strlen("Frame Perfect Counter: "), m_calNote);
+            if (m_importCheck && m_desyncAt == 0 && m_verifyPasses > 0) {
+                msg += m_repairs > m_verifyRepairs ? " (but it needed new fixes on every play-through: something in this level isn't the same every time)"
+                    : " (checked twice)";
+            }
             log::info("{}", msg);
             this->teardown(pl);
             g().pendingReset = true;

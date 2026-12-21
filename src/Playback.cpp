@@ -28,6 +28,9 @@ namespace fpc {
         m_inputs = rec.inputs;
         m_seedLocked = rec.seedLocked;
         m_seed = rec.seed;
+        m_seedFree = rec.seedFree;
+        m_corrections = settingBool("physics-corrections");
+        m_corrected = 0;
         std::stable_sort(m_inputs.begin(), m_inputs.end(), [](Input const& a, Input const& b) {
             return a.tick < b.tick;
         });
@@ -78,6 +81,7 @@ namespace fpc {
         G.split = {};
         G.forceSeedLock = m_seedLocked; // same randomness as when it was recorded
         G.seedValue = m_seed;
+        G.seedFree = m_seedFree;
         pl->m_checkpointArray->removeAllObjects();
         pl->resetLevel(); // from the start (or the start pos the run was recorded from)
         m_resetting = false;
@@ -100,6 +104,8 @@ namespace fpc {
         G.split = {};
         G.forceSeedLock = false;
         G.seedValue = 0x5EED5EEDull;
+        G.seedFree = false;
+        if (m_corrected > 0) log::info("Physics corrections applied at {} clicks", m_corrected);
         if (wasActive) {
             this->restoreStats(pl);
             if (restart) G.pendingReset = true;
@@ -115,6 +121,7 @@ namespace fpc {
         while (m_cursor < n && m_inputs[m_cursor].tick < tick) m_cursor++;
         while (m_cursor < n && m_inputs[m_cursor].tick == tick) {
             auto const& in = m_inputs[m_cursor];
+            if (m_corrections && in.hasPhys && correctPlayer(pl, in)) m_corrected++;
             if (in.frac <= 1e-6f) injectButton(pl, in);
             else g().split.pending.push_back(in);
             m_cursor++;

@@ -26,6 +26,7 @@ namespace fpc {
         bool ldm = false;      // recorded in Low Detail Mode
         bool hasPlatformer = false;
         bool platformer = false;
+        bool physics = false;  // GDR2 "Phys" data: the player's position at every click
     };
 
     // Things that make this macro likely to desync here (another level, physics bypass,

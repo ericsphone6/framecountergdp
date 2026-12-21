@@ -270,9 +270,14 @@ namespace fpc {
 
         // import check
         struct CalVariant {
-            double offset = 0;      // every click moved by this many ticks
-            bool macroSeed = false; // the macro's own random seed
+            double offset = 0; // every click moved by this many ticks
+            int seed = 0;      // 0 as imported, 1 the macro's own seed, 2 locked, 3 the game's own randomness
         };
+        bool m_calVerifying = false; // playing the best one through a second time
+        int m_verifyPasses = 0;      // after fixing: extra play-throughs to make sure the fixes hold
+        int m_verifyRepairs = 0;
+        bool m_unrepeatable = false; // it needed new fixes on a later play-through
+        void applyCalSeed(int seed);
         bool m_importCheck = false;
         bool m_calibrating = false;
         ImportCheck m_cal;
